@@ -315,6 +315,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/processing-previews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Processing Preview */
+    post: operations["processing_preview_api_v2_processing_previews_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/processing-previews/{task_id}/video": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Processing Preview Video */
+    get: operations["processing_preview_video_api_v2_processing_previews__task_id__video_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/downloads": {
     parameters: {
       query?: never;
@@ -332,25 +366,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v2/youtube/browser": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Youtube State */
-    get: operations["youtube_state_api_v2_youtube_browser_get"];
-    put?: never;
-    post?: never;
-    /** Youtube Close */
-    delete: operations["youtube_close_api_v2_youtube_browser_delete"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v2/youtube/browser/media": {
+  "/api/v2/youtube/title-preview": {
     parameters: {
       query?: never;
       header?: never;
@@ -359,15 +375,15 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Youtube Media */
-    post: operations["youtube_media_api_v2_youtube_browser_media_post"];
+    /** Youtube Title Preview */
+    post: operations["youtube_title_preview_api_v2_youtube_title_preview_post"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/api/v2/youtube/browser/media/{peer_id}": {
+  "/api/v2/telegram/title-preview": {
     parameters: {
       query?: never;
       header?: never;
@@ -376,32 +392,15 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    post?: never;
-    /** Youtube Media Close */
-    delete: operations["youtube_media_close_api_v2_youtube_browser_media__peer_id__delete"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v2/youtube/browser/start": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Youtube Start */
-    post: operations["youtube_start_api_v2_youtube_browser_start_post"];
+    /** Telegram Title Preview */
+    post: operations["telegram_title_preview_api_v2_telegram_title_preview_post"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/api/v2/youtube/browser/action": {
+  "/api/v2/titles/assist": {
     parameters: {
       query?: never;
       header?: never;
@@ -410,8 +409,8 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Youtube Action */
-    post: operations["youtube_action_api_v2_youtube_browser_action_post"];
+    /** Title Assist */
+    post: operations["title_assist_api_v2_titles_assist_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -435,6 +434,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/telegram/downloads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Telegram Download */
+    post: operations["telegram_download_api_v2_telegram_downloads_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/processing": {
     parameters: {
       query?: never;
@@ -446,6 +462,146 @@ export interface paths {
     put?: never;
     /** Process */
     post: operations["process_api_v2_processing_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Audio */
+    get: operations["list_audio_api_v2_audio_get"];
+    put?: never;
+    /** Upload Audio */
+    post: operations["upload_audio_api_v2_audio_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/audio/imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Audio */
+    post: operations["import_audio_api_v2_audio_imports_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/audio/{audio_id}/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Audio Stream */
+    get: operations["audio_stream_api_v2_audio__audio_id__stream_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/audio/{audio_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Audio */
+    get: operations["get_audio_api_v2_audio__audio_id__get"];
+    put?: never;
+    post?: never;
+    /** Delete Audio */
+    delete: operations["delete_audio_api_v2_audio__audio_id__delete"];
+    options?: never;
+    head?: never;
+    /** Rename Audio */
+    patch: operations["rename_audio_api_v2_audio__audio_id__patch"];
+    trace?: never;
+  };
+  "/api/v2/audio-previews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Audio Preview */
+    post: operations["audio_preview_api_v2_audio_previews_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/audio-previews/{task_id}/video": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview Video */
+    get: operations["preview_video_api_v2_audio_previews__task_id__video_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/settings/qqmusic-cookie": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Qq Status */
+    get: operations["qq_status_api_v2_settings_qqmusic_cookie_get"];
+    put?: never;
+    post?: never;
+    /** Qq Clear */
+    delete: operations["qq_clear_api_v2_settings_qqmusic_cookie_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/settings/qqmusic-cookie/browser": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Qq Import */
+    post: operations["qq_import_api_v2_settings_qqmusic_cookie_browser_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -669,6 +825,77 @@ export interface components {
       /** Name */
       name: string;
     };
+    /** AudioEdit */
+    AudioEdit: {
+      /** Audio Id */
+      audio_id: number;
+      /**
+       * Mode
+       * @default mix
+       * @enum {string}
+       */
+      mode: "mix" | "replace";
+      /**
+       * Original Volume
+       * @default 100
+       */
+      original_volume: number;
+      /**
+       * Music Volume
+       * @default 20
+       */
+      music_volume: number;
+      /**
+       * Start
+       * @default 0
+       */
+      start: number;
+      /**
+       * Loop
+       * @default true
+       */
+      loop: boolean;
+      /**
+       * Fade In
+       * @default 1
+       */
+      fade_in: number;
+      /**
+       * Fade Out
+       * @default 1
+       */
+      fade_out: number;
+    };
+    /** AudioImport */
+    AudioImport: {
+      /** Url */
+      url: string;
+      /**
+       * Allow Preview
+       * @default false
+       */
+      allow_preview: boolean;
+    };
+    /** AudioPreviewInput */
+    AudioPreviewInput: {
+      /** Material Id */
+      material_id: number;
+      /** Processing Config */
+      processing_config?: {
+        [key: string]: unknown;
+      } | null;
+      /**
+       * Preprocess
+       * @default false
+       */
+      preprocess: boolean;
+      audio_edit: components["schemas"]["AudioEdit"];
+    };
+    /** AudioRename */
+    AudioRename: {
+      /** Name */
+      name: string;
+    };
     /** BatchResult */
     BatchResult: {
       /** Id */
@@ -681,6 +908,11 @@ export interface components {
       /** File */
       file: string;
     };
+    /** Body_upload_audio_api_v2_audio_post */
+    Body_upload_audio_api_v2_audio_post: {
+      /** Files */
+      files: string[];
+    };
     /** Body_upload_materials_api_v2_materials_post */
     Body_upload_materials_api_v2_materials_post: {
       /** Files */
@@ -690,65 +922,6 @@ export interface components {
     Body_youtube_cookie_api_v2_settings_youtube_cookie_post: {
       /** File */
       file: string;
-    };
-    /** BrowserAction */
-    BrowserAction: {
-      /**
-       * Kind
-       * @enum {string}
-       */
-      kind:
-        | "navigate"
-        | "back"
-        | "forward"
-        | "reload"
-        | "click"
-        | "scroll"
-        | "key"
-        | "text"
-        | "show"
-        | "resize"
-        | "unmute";
-      /**
-       * Text
-       * @default
-       */
-      text: string;
-      /**
-       * X
-       * @default 0
-       */
-      x: number;
-      /**
-       * Y
-       * @default 0
-       */
-      y: number;
-      /**
-       * Width
-       * @default 1280
-       */
-      width: number;
-      /**
-       * Height
-       * @default 800
-       */
-      height: number;
-      /**
-       * Dx
-       * @default 0
-       */
-      dx: number;
-      /**
-       * Dy
-       * @default 0
-       */
-      dy: number;
-      /**
-       * Clicks
-       * @default 1
-       */
-      clicks: number;
     };
     /** BrowserCookie */
     BrowserCookie: {
@@ -781,39 +954,22 @@ export interface components {
       /** Cookies */
       cookies: components["schemas"]["BrowserCookie"][];
     };
-    /** BrowserState */
-    BrowserState: {
-      /** Active */
-      active: boolean;
-      /** Url */
-      url: string;
-      /** Title */
-      title: string;
-      /** Video Url */
-      video_url: string | null;
-      /** Image */
-      image: string;
-      /** Width */
-      width: number;
-      /** Height */
-      height: number;
-      /** Message */
-      message: string;
-      /**
-       * Revision
-       * @default 0
-       */
-      revision: number;
-    };
     /** DownloadInput */
     DownloadInput: {
       /** Url */
       url: string;
       /**
        * Subtitles
-       * @default true
+       * @default false
        */
       subtitles: boolean;
+      /** Preprocess */
+      preprocess?: boolean | null;
+      /** Processing Config */
+      processing_config?: {
+        [key: string]: unknown;
+      } | null;
+      audio_edit?: components["schemas"]["AudioEdit"] | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -906,20 +1062,29 @@ export interface components {
       /** Page Size */
       page_size: number;
     };
-    /** MediaOffer */
-    MediaOffer: {
-      /**
-       * Type
-       * @constant
-       */
-      type: "offer";
-      /** Sdp */
-      sdp: string;
-    };
     /** ProcessingInput */
     ProcessingInput: {
       /** Material Id */
       material_id: number;
+      /** Processing Config */
+      processing_config?: {
+        [key: string]: unknown;
+      } | null;
+      /**
+       * Preprocess
+       * @default true
+       */
+      preprocess: boolean;
+      audio_edit?: components["schemas"]["AudioEdit"] | null;
+    };
+    /** ProcessingPreviewInput */
+    ProcessingPreviewInput: {
+      /** Material Id */
+      material_id: number;
+      /** Processing Config */
+      processing_config?: {
+        [key: string]: unknown;
+      } | null;
     };
     /** PublishBatch */
     PublishBatch: {
@@ -943,6 +1108,7 @@ export interface components {
       description: string;
       /** Tags */
       tags?: string[];
+      audio_edit?: components["schemas"]["AudioEdit"] | null;
     };
     /** SettingsInput */
     SettingsInput: {
@@ -971,7 +1137,13 @@ export interface components {
        * @enum {string}
        */
       kind:
-        "publish" | "download" | "processing" | "login" | "check" | "preview";
+        | "publish"
+        | "download"
+        | "processing"
+        | "login"
+        | "check"
+        | "preview"
+        | "audio_import";
       /** Title */
       title: string;
       /**
@@ -1033,6 +1205,86 @@ export interface components {
       /** Created At */
       created_at: string;
     };
+    /** TelegramDownloadInput */
+    TelegramDownloadInput: {
+      /** Url */
+      url: string;
+      /**
+       * Subtitles
+       * @default false
+       */
+      subtitles: boolean;
+      /**
+       * Preprocess
+       * @default false
+       */
+      preprocess: boolean;
+      /** Processing Config */
+      processing_config?: {
+        [key: string]: unknown;
+      } | null;
+      audio_edit?: components["schemas"]["AudioEdit"] | null;
+      /** Request Key */
+      request_key: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /** Tags */
+      tags?: string[];
+      /** Account Ids */
+      account_ids?: number[];
+    };
+    /** TelegramTitleInput */
+    TelegramTitleInput: {
+      /** Url */
+      url: string;
+      /**
+       * Optimize
+       * @default true
+       */
+      optimize: boolean;
+    };
+    /** TitleAssistInput */
+    TitleAssistInput: {
+      /** Title */
+      title: string;
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "translate" | "recommend";
+    };
+    /** TitleAssistResult */
+    TitleAssistResult: {
+      /** Titles */
+      titles: string[];
+    };
+    /** TitlePreview */
+    TitlePreview: {
+      /** Url */
+      url: string;
+      /** Original */
+      original: string;
+      /**
+       * Translated
+       * @default
+       */
+      translated: string;
+      /** Recommendations */
+      recommendations?: string[];
+      /**
+       * Warning
+       * @default
+       */
+      warning: string;
+    };
     /** TranslationInput */
     TranslationInput: {
       /**
@@ -1060,9 +1312,19 @@ export interface components {
       url: string;
       /**
        * Subtitles
-       * @default true
+       * @default false
        */
       subtitles: boolean;
+      /**
+       * Preprocess
+       * @default false
+       */
+      preprocess: boolean;
+      /** Processing Config */
+      processing_config?: {
+        [key: string]: unknown;
+      } | null;
+      audio_edit?: components["schemas"]["AudioEdit"] | null;
       /** Request Key */
       request_key: string;
       /**
@@ -1079,6 +1341,16 @@ export interface components {
       tags?: string[];
       /** Account Ids */
       account_ids?: number[];
+    };
+    /** YouTubeTitleInput */
+    YouTubeTitleInput: {
+      /** Url */
+      url: string;
+      /**
+       * Optimize
+       * @default true
+       */
+      optimize: boolean;
     };
   };
   responses: never;
@@ -1764,6 +2036,70 @@ export interface operations {
       };
     };
   };
+  processing_preview_api_v2_processing_previews_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProcessingPreviewInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  processing_preview_video_api_v2_processing_previews__task_id__video_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   download_api_v2_downloads_post: {
     parameters: {
       query?: never;
@@ -1797,56 +2133,7 @@ export interface operations {
       };
     };
   };
-  youtube_state_api_v2_youtube_browser_get: {
-    parameters: {
-      query?: {
-        snapshot?: boolean;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserState"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  youtube_close_api_v2_youtube_browser_delete: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  youtube_media_api_v2_youtube_browser_media_post: {
+  youtube_title_preview_api_v2_youtube_title_preview_post: {
     parameters: {
       query?: never;
       header?: never;
@@ -1855,7 +2142,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["MediaOffer"];
+        "application/json": components["schemas"]["YouTubeTitleInput"];
       };
     };
     responses: {
@@ -1865,7 +2152,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": unknown;
+          "application/json": components["schemas"]["TitlePreview"];
         };
       };
       /** @description Validation Error */
@@ -1879,56 +2166,7 @@ export interface operations {
       };
     };
   };
-  youtube_media_close_api_v2_youtube_browser_media__peer_id__delete: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        peer_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  youtube_start_api_v2_youtube_browser_start_post: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserState"];
-        };
-      };
-    };
-  };
-  youtube_action_api_v2_youtube_browser_action_post: {
+  telegram_title_preview_api_v2_telegram_title_preview_post: {
     parameters: {
       query?: never;
       header?: never;
@@ -1937,7 +2175,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["BrowserAction"];
+        "application/json": components["schemas"]["TelegramTitleInput"];
       };
     };
     responses: {
@@ -1947,7 +2185,40 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["BrowserState"];
+          "application/json": components["schemas"]["TitlePreview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  title_assist_api_v2_titles_assist_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TitleAssistInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TitleAssistResult"];
         };
       };
       /** @description Validation Error */
@@ -1971,6 +2242,39 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["YouTubeDownloadInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  telegram_download_api_v2_telegram_downloads_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TelegramDownloadInput"];
       };
     };
     responses: {
@@ -2027,6 +2331,367 @@ export interface operations {
       };
     };
   };
+  list_audio_api_v2_audio_get: {
+    parameters: {
+      query?: {
+        q?: string;
+        source?: "" | "local" | "direct" | "youtube" | "qqmusic";
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  upload_audio_api_v2_audio_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_audio_api_v2_audio_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_audio_api_v2_audio_imports_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AudioImport"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  audio_stream_api_v2_audio__audio_id__stream_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        audio_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_audio_api_v2_audio__audio_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        audio_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_audio_api_v2_audio__audio_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        audio_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_audio_api_v2_audio__audio_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        audio_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AudioRename"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  audio_preview_api_v2_audio_previews_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AudioPreviewInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_video_api_v2_audio_previews__task_id__video_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  qq_status_api_v2_settings_qqmusic_cookie_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  qq_clear_api_v2_settings_qqmusic_cookie_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  qq_import_api_v2_settings_qqmusic_cookie_browser_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BrowserCookieImport"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   tasks_api_v2_tasks_get: {
     parameters: {
       query?: {
@@ -2038,6 +2703,7 @@ export interface operations {
               | "login"
               | "check"
               | "preview"
+              | "audio_import"
             )
           | null;
         parent_id?: string | null;

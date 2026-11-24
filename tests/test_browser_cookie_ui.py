@@ -39,7 +39,7 @@ def test_settings_guides_installation_when_browser_helper_is_missing(client):
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.goto(url + "/settings")
             page.get_by_role("button", name="一键从当前浏览器导入", exact=True).click()
-            dialog = page.get_by_role("dialog", name="安装浏览器助手", exact=True)
+            dialog = page.get_by_role("dialog", name="安装或更新浏览器助手", exact=True)
             expect(dialog).to_be_visible()
             expect(dialog.get_by_role("link", name="下载浏览器助手")).to_have_attribute(
                 "href", "/api/v2/settings/browser-helper.zip")
@@ -87,7 +87,7 @@ def test_real_extension_imports_current_profile_without_exporting_unrelated_cook
             assert unsolicited["ok"] is False and "cookies" not in unsolicited
             expect(page.get_by_role("button", name="一键从当前浏览器导入", exact=True)).to_be_visible()
             page.get_by_role("button", name="一键从当前浏览器导入", exact=True).click()
-            expect(page.get_by_text("已从当前浏览器导入，关闭并重新启动 YouTube 浏览后生效", exact=True)).to_be_visible(timeout=15000)
+            expect(page.get_by_text("已从当前浏览器导入，后续下载将使用新凭据", exact=True)).to_be_visible(timeout=15000)
             saved = client.runtime_home / "cookiesFile/system/youtube_cookies.txt"
             text = saved.read_text(encoding="utf-8")
             assert "current-profile-session" in text and "google-profile-session" in text

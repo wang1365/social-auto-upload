@@ -1,4 +1,5 @@
 import json
+import math
 import random
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ DEFAULT_VIDEO_PROCESSING_CONFIG = {
     "edgeGuardPixels": 8,
     "maxConcurrent": 4,
     "hardwareMode": "cpu",
+    "watermarkEnabled": False,
+    "watermarkRegions": [],
 }
 
 
@@ -94,7 +97,11 @@ def normalize_video_processing_config(payload=None):
         "edgeGuardPixels": clamp_int(payload.get("edgeGuardPixels"), defaults["edgeGuardPixels"], 0, 32),
         "maxConcurrent": clamp_int(payload.get("maxConcurrent"), defaults["maxConcurrent"], 1, 8),
         "hardwareMode": payload.get("hardwareMode") if payload.get("hardwareMode") in {"cpu", "gpu"} else "cpu",
+        "watermarkEnabled": coerce_bool(payload.get("watermarkEnabled"), False),
+        "watermarkRegions": normalize_watermark_regions(payload.get("watermarkRegions", [])),
     }
+    if config["watermarkEnabled"] and not config["watermarkRegions"]:
+        raise ValueError("请先添加需要去除的水印区域")
 
     for lower_key, upper_key in [
         ("trimHeadMin", "trimHeadMax"),
@@ -108,9 +115,28 @@ def normalize_video_processing_config(payload=None):
     return config
 
 
+def normalize_watermark_regions(regions):
+    if not isinstance(regions, list) or len(regions) > 8:
+        raise ValueError("去水印区域必须为列表，最多支持 8 个区域")
+    normalized = []
+    for region in regions:
+        try:
+            values = {key: float(region[key]) for key in ("x", "y", "width", "height")}
+        except (TypeError, ValueError, KeyError, OverflowError):
+            raise ValueError("水印区域的位置和大小必须是有效数字") from None
+        if (not all(math.isfinite(value) for value in values.values())
+                or not 0 <= values["x"] < 100 or not 0 <= values["y"] < 100
+                or values["width"] <= 0 or values["height"] <= 0
+                or values["x"] + values["width"] > 100.000001
+                or values["y"] + values["height"] > 100.000001):
+            raise ValueError("水印区域必须位于画面内，宽高须大于 0（单位：%）")
+        normalized.append({key: round(value, 4) for key, value in values.items()})
+    return normalized
+
+
 def load_video_processing_config(raw_value):
     if not raw_value:
-        return dict(DEFAULT_VIDEO_PROCESSING_CONFIG)
+        return normalize_video_processing_config()
     try:
         payload = json.loads(raw_value)
     except (TypeError, ValueError):
@@ -162,6 +188,17 @@ def build_video_filter(config, rng, width=None, height=None):
     output_height = height if height and height % 2 == 0 else "trunc(ih/2)*2"
     edge_guard = int(config.get("edgeGuardPixels") or 0) if config.get("edgeGuardEnabled", True) else 0
     filters = []
+    # Regions refer to the original picture, before crop/scale changes its coordinates.
+    if config.get("watermarkEnabled"):
+        if not width or not height or width < 4 or height < 4:
+            raise ValueError("无法读取视频尺寸，不能执行去水印")
+        for region in config["watermarkRegions"]:
+            # delogo needs a one-pixel surrounding border to interpolate from.
+            x = max(1, min(width - 3, math.floor(width * region["x"] / 100)))
+            y = max(1, min(height - 3, math.floor(height * region["y"] / 100)))
+            right = max(x + 1, min(width - 1, math.ceil(width * (region["x"] + region["width"]) / 100)))
+            bottom = max(y + 1, min(height - 1, math.ceil(height * (region["y"] + region["height"]) / 100)))
+            filters.append(f"delogo=x={x}:y={y}:w={right - x}:h={bottom - y}:show=0")
     if config.get("cropEnabled", True):
         filters.extend([
             f"crop=trunc(iw*{1 - crop_percent * 2:.6f}/2)*2:trunc(ih*{1 - crop_percent * 2:.6f}/2)*2:(iw-ow)/2:(ih-oh)/2",
@@ -202,7 +239,7 @@ def output_has_video(output_path: Path) -> bool:
     return metadata["width"] > 0 and metadata["height"] > 0
 
 
-def process_video(input_path: Path, output_path: Path, config, seed=None, progress_callback=None):
+def process_video(input_path: Path, output_path: Path, config, seed=None, progress_callback=None, max_duration=None):
     if not input_path.exists():
         raise FileNotFoundError(f"video file not found: {input_path}")
 
@@ -232,6 +269,8 @@ def process_video(input_path: Path, output_path: Path, config, seed=None, progre
         metadata.get("width"),
         metadata.get("height"),
     )
+    if max_duration is not None:
+        output_duration = min(output_duration, max_duration * speed)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     encoder = "h264_nvenc" if normalized_config["hardwareMode"] == "gpu" and shutil.which("nvidia-smi") else "libx264"
@@ -285,6 +324,7 @@ def process_video(input_path: Path, output_path: Path, config, seed=None, progre
             "tailTrim": round(tail_trim, 3),
             "speed": round(speed, 4),
             "encoder": encoder,
+            "watermarkRegions": normalized_config["watermarkRegions"] if normalized_config["watermarkEnabled"] else [],
         },
         "command": command,
     }

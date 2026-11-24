@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from tests.test_web import client
-from sau_web.youtube_browser import load_browser_cookies
+from sau_web.youtube_cookies import load_browser_cookies
 
 
 def cookie(name="SID", value="browser-session", domain=".youtube.com", **fields):
@@ -60,4 +60,4 @@ def test_browser_helper_download_contains_only_extension_sources(client):
         assert manifest["manifest_version"] == 3
         assert manifest["permissions"] == ["cookies"]
         assert "<all_urls>" not in json.dumps(manifest)
-        assert manifest["host_permissions"] == ["https://*.youtube.com/*", "https://*.google.com/*"]
+        assert set(manifest["host_permissions"]) == {"https://*.youtube.com/*", "https://*.google.com/*", "https://qq.com/*", "https://*.qq.com/*"}

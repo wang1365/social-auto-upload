@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { onBeforeRouteLeave } from "vue-router";
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { Check, Upload, Delete } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { api, post, prefix } from "../api";
 import {
   BrowserHelperUnavailable,
   importYouTubeCookiesFromBrowser,
+  importQQMusicCookiesFromBrowser,
 } from "../browser-cookie-import";
 import { act, confirm } from "../state";
+import { processingGroups as groups } from "../processing-options";
+import WatermarkOptions from "../components/WatermarkOptions.vue";
 interface Settings {
   downloadProxy: string;
   youtubeCookieConfigured: boolean;
@@ -45,143 +48,40 @@ const tab = ref("download");
 const advanced = ref<string[]>([]);
 const cookieInput = ref<HTMLInputElement>();
 const cookieBusy = ref(false);
+const qqStatus = ref({ configured: false, status: "未导入" });
+onMounted(() =>
+  act(async () => {
+    qqStatus.value = await api("/settings/qqmusic-cookie");
+  }),
+);
+async function importQQ() {
+  cookieBusy.value = true;
+  try {
+    const cookies = await importQQMusicCookiesFromBrowser();
+    qqStatus.value = await post("/settings/qqmusic-cookie/browser", {
+      cookies,
+    });
+    ElMessage.success("QQ 音乐登录态已导入");
+  } catch (error) {
+    if (error instanceof BrowserHelperUnavailable) helperDialog.value = true;
+    else ElMessage.error(error instanceof Error ? error.message : "导入失败");
+  } finally {
+    cookieBusy.value = false;
+  }
+}
+async function clearQQ() {
+  if (await confirm("清除本机保存的 QQ 音乐登录凭据？"))
+    await act(async () => {
+      await api("/settings/qqmusic-cookie", { method: "DELETE" });
+      qqStatus.value = { configured: false, status: "未导入" };
+    });
+}
 const helperDialog = ref(false);
 const extensionsUrl = /Edg\//.test(navigator.userAgent)
   ? "edge://extensions"
   : "chrome://extensions";
 const presets = ref<{ name: string; tags: string }[]>([]);
-const groups = [
-  {
-    key: "trimEnabled",
-    label: "片头与片尾裁剪",
-    hint: "从视频首尾随机裁剪指定时长",
-    fields: [
-      {
-        key: "trimHeadMin",
-        label: "片头最少",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-      {
-        key: "trimHeadMax",
-        label: "片头最多",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-      {
-        key: "trimTailMin",
-        label: "片尾最少",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-      {
-        key: "trimTailMax",
-        label: "片尾最多",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-    ],
-  },
-  {
-    key: "speedEnabled",
-    label: "轻微变速",
-    hint: "在设定范围内调整播放速度",
-    fields: [
-      {
-        key: "speedMin",
-        label: "最慢",
-        min: 0.5,
-        max: 2,
-        step: 0.01,
-        unit: "倍",
-      },
-      {
-        key: "speedMax",
-        label: "最快",
-        min: 0.5,
-        max: 2,
-        step: 0.01,
-        unit: "倍",
-      },
-    ],
-  },
-  {
-    key: "cropEnabled",
-    label: "画面裁剪",
-    hint: "按比例裁剪边缘画面",
-    fields: [
-      {
-        key: "cropPercentMin",
-        label: "最少",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "%",
-      },
-      {
-        key: "cropPercentMax",
-        label: "最多",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "%",
-      },
-    ],
-  },
-  {
-    key: "pinkFilterEnabled",
-    label: "粉色滤镜",
-    hint: "轻微调整画面色调",
-    fields: [
-      {
-        key: "pinkFilterStrength",
-        label: "滤镜强度",
-        min: 0,
-        max: 1,
-        step: 0.01,
-        unit: "",
-      },
-    ],
-  },
-  {
-    key: "frameDropEnabled",
-    label: "随机抽帧",
-    hint: "按设定强度抽取部分帧",
-    fields: [
-      {
-        key: "frameDropStrength",
-        label: "抽帧强度",
-        min: 0,
-        max: 0.2,
-        step: 0.01,
-        unit: "",
-      },
-    ],
-  },
-  {
-    key: "edgeGuardEnabled",
-    label: "边缘保护",
-    hint: "保护画面边缘区域",
-    fields: [
-      {
-        key: "edgeGuardPixels",
-        label: "保护宽度",
-        min: 0,
-        max: 32,
-        step: 1,
-        unit: "像素",
-      },
-    ],
-  },
-];
+
 function snapshot() {
   return JSON.stringify([
     settings.value.downloadProxy,
@@ -193,6 +93,7 @@ function snapshot() {
     presets.value,
   ]);
 }
+const dirty = computed(() => loaded.value && original.value !== snapshot());
 async function load() {
   const result = await api<Settings>("/settings");
   settings.value = result;
@@ -266,9 +167,7 @@ async function cookie(event: Event) {
       await api("/settings/youtube-cookie", { method: "POST", body: form });
       settings.value!.youtubeCookieConfigured = true;
       settings.value!.youtubeCookieFileName = file.name;
-      ElMessage.success(
-        "登录凭据已导入，重新启动 YouTube 浏览器后用于网页登录",
-      );
+      ElMessage.success("登录凭据已导入，后续下载将使用新凭据");
     });
   if (cookieInput.value) cookieInput.value.value = "";
 }
@@ -282,7 +181,7 @@ async function importFromBrowser() {
     >("/settings/youtube-cookie/browser", { cookies });
     settings.value.youtubeCookieConfigured = result.youtubeCookieConfigured;
     settings.value.youtubeCookieFileName = result.youtubeCookieFileName;
-    ElMessage.success("已从当前浏览器导入，关闭并重新启动 YouTube 浏览后生效");
+    ElMessage.success("已从当前浏览器导入，后续下载将使用新凭据");
   } catch (error) {
     if (error instanceof BrowserHelperUnavailable) helperDialog.value = true;
     else
@@ -318,18 +217,29 @@ async function clearCookie() {
   <div class="page-heading">
     <div>
       <div class="eyebrow">偏好设置</div>
-      <h1>按您的习惯工作</h1>
+      <h1>设置</h1>
       <p>调整下载、处理与常用话题，减少重复操作。</p>
     </div>
-    <el-button type="primary" :icon="Check" :loading="busy" @click="save"
-      >保存设置</el-button
-    >
+    <div class="heading-actions">
+      <span class="small" :class="dirty ? 'primary-text' : 'muted'">{{
+        dirty ? "有未保存的修改" : "设置已保存"
+      }}</span>
+      <el-button
+        type="primary"
+        :icon="Check"
+        :loading="busy"
+        :disabled="!dirty"
+        @click="save"
+        >保存设置</el-button
+      >
+    </div>
   </div>
   <div class="settings-layout">
     <nav class="settings-nav">
       <button
         v-for="item in [
           { key: 'download', label: '下载设置' },
+          { key: 'qqmusic', label: 'QQ 音乐' },
           { key: 'translation', label: '大模型与翻译' },
           { key: 'processing', label: '视频处理' },
           { key: 'topics', label: '话题模板' },
@@ -346,20 +256,19 @@ async function clearCookie() {
         ><div class="section-heading">
           <div>
             <h2>下载设置</h2>
-            <span class="muted small">用于 YouTube 浏览、视频与字幕下载</span>
+            <span class="muted small">用于 YouTube 与 Telegram 视频下载</span>
           </div>
         </div>
         <el-form label-position="top" class="settings-form"
-          ><el-form-item label="YouTube 代理"
+          ><el-form-item label="下载代理（YouTube / Telegram）"
             ><el-input
               v-model="settings.downloadProxy"
               placeholder="例如：http://127.0.0.1:7890"
               clearable
             />
             <p class="field-hint">
-              支持 HTTP、HTTPS 和 SOCKS5。仅用于
-              YouTube；抖音、小红书、快手和视频号始终直连。修改后请关闭并重新启动
-              YouTube 浏览器。
+              支持 HTTP、HTTPS 和 SOCKS5。仅用于 YouTube 与
+              Telegram；抖音、小红书、快手和视频号始终直连。修改后对新建下载任务生效。
             </p></el-form-item
           ><el-form-item label="YouTube 登录凭据"
             ><div class="cookie-card">
@@ -375,7 +284,7 @@ async function clearCookie() {
               >
               <p>
                 从当前 Chrome / Edge 一键导入已登录的 YouTube 凭据，也可导入
-                Netscape 格式文件。 导入后请关闭并重新启动 YouTube 浏览器。
+                Netscape 格式文件。 导入后用于后续下载。
               </p>
               <el-button
                 type="primary"
@@ -419,6 +328,35 @@ async function clearCookie() {
           >
         </div></template
       >
+      <template v-else-if="tab === 'qqmusic'">
+        <div class="section-heading">
+          <h2>QQ 音乐登录凭据</h2>
+          <span class="muted small">{{ qqStatus.status }}</span>
+        </div>
+        <div class="settings-form">
+          <p class="info-box">
+            在日常使用的 Chrome / Edge 中登录 QQ
+            音乐网页，再点击导入。只读取该浏览器资料中的 QQ
+            音乐登录态，保存在本机，用于单曲下载。
+          </p>
+          <el-button type="primary" :loading="cookieBusy" @click="importQQ"
+            >从当前浏览器导入 QQ 音乐登录态</el-button
+          >
+          <el-button @click="helperDialog = true"
+            >安装或更新浏览器助手</el-button
+          >
+          <el-button
+            v-if="qqStatus.configured"
+            type="danger"
+            plain
+            @click="clearQQ"
+            >清除登录凭据</el-button
+          >
+          <p class="muted small field-hint">
+            导入成功不代表每首歌曲都能完整下载。音乐库导入会检查实际可获取的音频，登录过期时请重新导入。
+          </p>
+        </div>
+      </template>
       <template v-else-if="tab === 'translation'">
         <div class="section-heading">
           <div>
@@ -527,6 +465,9 @@ async function clearCookie() {
               value="gpu"
           /></el-select>
         </div>
+        <WatermarkOptions
+          v-model="settings.videoProcessing"
+          class="settings-watermark" />
         <el-collapse v-model="advanced" class="processing-collapse"
           ><el-collapse-item title="高级处理参数" name="advanced"
             ><div
@@ -601,10 +542,14 @@ async function clearCookie() {
     </section>
     <el-skeleton v-else :rows="6" animated class="panel" />
   </div>
-  <el-dialog v-model="helperDialog" title="安装浏览器助手" width="620px">
+  <el-dialog
+    v-model="helperDialog"
+    title="安装或更新浏览器助手"
+    width="min(620px,94vw)"
+  >
     <p>
-      首次安装一次，以后点击导入按钮即可读取当前浏览器的 YouTube
-      登录凭据，无需手动导出文件。
+      助手 2.1 支持 YouTube 和 QQ
+      音乐。点击对应导入按钮后，读取当前浏览器的登录凭据，无需手动导出文件。
     </p>
     <ol class="helper-steps">
       <li>
@@ -620,15 +565,17 @@ async function clearCookie() {
       </li>
       <li>
         开启“开发者模式”，点击“加载已解压的扩展程序”，选择包含 manifest.json
-        的文件夹。
+        的文件夹。已安装旧版时，替换原文件夹内容并点击扩展程序的“重新加载”，确认版本为
+        2.1.0。
       </li>
       <li>
-        在已登录 YouTube
-        的同一浏览器和个人资料中打开本页，刷新后点击“一键从当前浏览器导入”。
+        在已登录 YouTube 或 QQ
+        音乐网页的同一浏览器和个人资料中打开本页，刷新后点击对应的登录态导入按钮。
       </li>
     </ol>
     <p class="muted small">
-      助手只读取 YouTube / Google 凭据，并在您点击导入后保存到本机拾光分发。
+      YouTube 导入只读取 YouTube / Google 凭据；QQ
+      音乐导入只读取音乐登录所需的凭据。两者分别保存在本机。
     </p>
     <template #footer
       ><el-button @click="helperDialog = false">稍后安装</el-button
@@ -640,6 +587,14 @@ async function clearCookie() {
 </template>
 
 <style scoped>
+.settings-watermark {
+  margin: 0 24px;
+}
+@media (max-width: 600px) {
+  .settings-watermark {
+    margin: 0 16px;
+  }
+}
 .helper-steps {
   margin: 18px 0;
   padding-left: 22px;

@@ -5,8 +5,15 @@ import { Upload, Promotion, FolderOpened } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import MaterialBrowser from "../components/MaterialBrowser.vue";
 import { api, post, upload, type Material } from "../api";
-import { act, confirm, drawerTask, refresh } from "../state";
+import { act, confirm, refresh } from "../state";
 const router = useRouter();
+function openProcess(row: Material, preprocess = true) {
+  router.push({
+    path: "/processing",
+    query: { material: String(row.id), mode: preprocess ? "process" : "music" },
+  });
+}
+
 const selected = ref<Material[]>([]);
 const input = ref<HTMLInputElement>();
 const busy = ref(false);
@@ -56,15 +63,6 @@ function publish(rows: Material[]) {
     JSON.stringify(rows.map((m) => m.id)),
   );
   router.push("/publish");
-}
-async function process(row: Material) {
-  await act(async () => {
-    const result = await post<{ id: string }>("/processing", {
-      material_id: row.id,
-    });
-    drawerTask.value = result.id;
-    await refresh();
-  });
 }
 </script>
 
@@ -144,15 +142,18 @@ async function process(row: Material) {
           @command="
             (command: string) =>
               command === 'process'
-                ? process(row)
-                : command === 'delete'
-                  ? remove([row])
-                  : act(() => post(`/materials/${row.id}/reveal`))
+                ? openProcess(row)
+                : command === 'music'
+                  ? openProcess(row, false)
+                  : command === 'delete'
+                    ? remove([row])
+                    : act(() => post(`/materials/${row.id}/reveal`))
           "
           ><el-button link>更多</el-button
           ><template #dropdown
             ><el-dropdown-menu
               ><el-dropdown-item command="process">处理视频</el-dropdown-item
+              ><el-dropdown-item command="music">设置背景音乐</el-dropdown-item
               ><el-dropdown-item command="reveal"
                 >打开所在文件夹</el-dropdown-item
               ><el-dropdown-item command="delete" divided

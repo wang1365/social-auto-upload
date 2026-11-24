@@ -19,7 +19,7 @@
         origin,
       );
     if (message.type === "SAU_BROWSER_HELPER_PING") {
-      reply({ ok: true, version: 1 });
+      reply({ ok: true, version: 3 });
       return;
     }
     if (message.type !== "SAU_BROWSER_HELPER_IMPORT") return;
@@ -31,7 +31,7 @@
       return;
     }
     chrome.runtime.sendMessage(
-      { type: "SAU_READ_YOUTUBE_COOKIES" },
+      { type: message.provider === "qqmusic" ? "SAU_READ_QQMUSIC_COOKIES" : "SAU_READ_YOUTUBE_COOKIES" },
       (response) => {
         if (chrome.runtime.lastError || !response) {
           reply({ ok: false, error: "浏览器助手连接中断，请刷新页面后重试" });

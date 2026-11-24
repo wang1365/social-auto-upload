@@ -42,8 +42,8 @@ const today = new Date().toLocaleDateString("zh-CN", {
   <div class="page-heading">
     <div>
       <div class="eyebrow">{{ today }}</div>
-      <h1>今天，也让创作有条不紊</h1>
-      <p>从一条视频开始，轻松管理您的内容分发。</p>
+      <h1>工作台</h1>
+      <p>{{ today }} · 内容与任务概览</p>
     </div>
     <el-button type="primary" :icon="Plus" @click="router.push('/publish')"
       >新建发布</el-button
@@ -94,7 +94,7 @@ const today = new Date().toLocaleDateString("zh-CN", {
       <div>
         <span>近期发布成功</span
         ><strong>{{ completed.length }}<small>条</small></strong
-        ><router-link to="/publish"
+        ><router-link to="/publish?tab=history"
           >发布记录 <el-icon><ArrowRight /></el-icon
         ></router-link>
       </div>
@@ -180,7 +180,9 @@ const today = new Date().toLocaleDateString("zh-CN", {
   <section class="panel recent-panel">
     <div class="section-heading">
       <h2>最近任务</h2>
-      <router-link to="/publish" class="small">查看发布记录 →</router-link>
+      <router-link to="/publish?tab=history" class="small"
+        >查看发布记录 →</router-link
+      >
     </div>
     <TaskTable :tasks="relevant.slice(0, 6)" compact />
   </section>

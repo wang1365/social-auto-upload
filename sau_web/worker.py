@@ -95,14 +95,26 @@ class Worker:
 
         service = self.services.DownloadService(ProcessingBridge())
         payload = self.task["payload"]
-        internal = service.create_youtube_download_task(
-            payload["url"], payload["subtitles"], background=False
-        )
-        service._process_youtube_download(
-            internal, payload["url"], payload["subtitles"], self.progress
-        )
+        # This submission owns its processing choice; do not start an unrelated
+        # automatic processing job or publish the original while processing runs.
+        if "preprocess" in payload:
+            service.auto_process = False
+            service.embed_subtitles = False
+        if payload.get("source") == "telegram":
+            internal = service.create_telegram_download_task(payload["url"], background=False)
+            service._process_telegram_download(internal, payload["url"], self.progress)
+        else:
+            internal = service.create_youtube_download_task(
+                payload["url"], payload["subtitles"], background=False
+            )
+            service._process_youtube_download(
+                internal, payload["url"], payload["subtitles"], self.progress
+            )
         result = service.get_youtube_task(internal)
         if result["status"] == "failed":
+            if result.get("failure"):
+                self.record(result["failure"]["message"])
+                self.record(result["failure"]["detail"])
             self.update(
                 status="failed",
                 phase="下载失败",
@@ -111,10 +123,53 @@ class Worker:
                 result=result,
             )
         else:
+            if payload.get("preprocess"):
+                source_id = result["materialId"]
+                with self.store.connect() as conn:
+                    source = conn.execute("SELECT * FROM file_records WHERE id=?", (source_id,)).fetchone()
+                if not source:
+                    raise ValueError("下载素材不存在，无法进行预处理")
+                self.update(phase="正在预处理，完成后发布" if payload.get("publish_jobs") else "正在预处理", progress=None, result=result)
+                processor = self.services.ProcessingService()
+                processing_id = processor.create_task(
+                    source_id, source["file_path"], source["filename"],
+                    background=False, config=payload["processing_config"],
+                )
+                def progress(event):
+                    data = event.get("data", {})
+                    self.update(phase="预处理 · " + (data.get("progressText") or "处理中"),
+                        progress=data.get("progressPercent"))
+                processor._process_task(processing_id, progress)
+                processed = processor.get_task(processing_id)
+                if processed["status"] != "success" or not processed.get("processedMaterialId"):
+                    self.update(status="failed", phase="预处理失败，未发布" if payload.get("publish_jobs") else "预处理失败",
+                        error=processed.get("errorMessage") or "预处理未生成可发布素材",
+                        result={**result, "processing": processed})
+                    return
+                result = {**result, "sourceMaterialId": source_id,
+                    "materialId": processed["processedMaterialId"], "processing": processed}
+            result = self.apply_audio(result)
             self.store.finish_download(self.id, result)
+
+    def apply_audio(self, result):
+        edit = self.task["payload"].get("audio_edit")
+        if not edit:
+            return result
+        from sau_web.audio import AudioLibrary
+        self.update(phase="正在合成背景音乐", progress=None, result=result)
+        with self.store.connect() as conn:
+            row = conn.execute("SELECT * FROM file_records WHERE id=?", (result["materialId"],)).fetchone()
+        if not row:
+            raise ValueError("待配乐素材不存在")
+        rendered = AudioLibrary(self.home, self.store).compose(self.services, dict(row), edit)
+        return {**result, "sourceMaterialId": result.get("sourceMaterialId", result["materialId"]), **rendered}
 
     def processing(self):
         material = self.material()
+        if self.task["payload"].get("config") is None:
+            result = self.apply_audio({"materialId": material["id"]})
+            self.store.finish_download(self.id, result)
+            return
         service = self.services.ProcessingService()
         internal = service.create_task(
             material["id"],
@@ -125,6 +180,10 @@ class Worker:
         )
         service._process_task(internal, self.progress)
         result = service.get_task(internal)
+        if result["status"] == "success":
+            result = self.apply_audio({**result, "materialId": result["processedMaterialId"], "processing": True})
+            self.store.finish_download(self.id, result)
+            return
         self.update(
             status="succeeded" if result["status"] == "success" else "failed",
             phase=result["progressText"],
@@ -239,6 +298,45 @@ class Worker:
 
     def preview(self):
         material = self.material()
+        if self.task["payload"].get("processing_preview"):
+            from myUtils.video_processor import process_video
+            source = self.services.safe_relative_file(self.services.VIDEO_DIR, material["file_path"])
+            directory = self.home / "runtime" / "processing-previews"
+            directory.mkdir(parents=True, exist_ok=True)
+            key = self.task["payload"]["cache_key"]
+            target = directory / (key + ".mp4")
+            temporary = directory / (self.id + ".partial.mp4")
+            self.update(phase="正在生成预处理预览")
+            try:
+                process_video(source, temporary, self.task["payload"]["config"], seed=key, max_duration=10)
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+            self.update(status="succeeded", phase="预处理预览已生成", progress=100,
+                result={"materialId": material["id"], "processingPreview": True})
+            return
+        if self.task["payload"].get("audio_preview"):
+            from sau_web.audio import AudioLibrary
+            from tempfile import TemporaryDirectory
+            library = AudioLibrary(self.home, self.store)
+            target = self.home / "runtime" / "audio-previews" / (self.task["payload"]["cache_key"] + ".mp4")
+            self.update(phase="正在生成配乐试听")
+            with TemporaryDirectory(prefix="music-preview-", dir=self.home / "runtime") as temporary:
+                config = self.task["payload"].get("config")
+                if config:
+                    from myUtils.video_processor import process_video
+                    source = self.services.safe_relative_file(self.services.VIDEO_DIR, material["file_path"])
+                    rendered = Path(temporary) / "visual.mp4"
+                    process_video(source, rendered, config, seed=self.task["payload"]["cache_key"], max_duration=20)
+                    # Preview inputs remain inside VIDEO_DIR's path guard.
+                    from myUtils.audio_mixer import render_music
+                    asset = library.get(self.task["payload"]["audio_edit"]["audio_id"])
+                    render_music(rendered, library.path(asset), target, self.task["payload"]["audio_edit"], limit=20)
+                else:
+                    library.compose(self.services, material, self.task["payload"]["audio_edit"], target=target, limit=20)
+            self.update(status="succeeded", phase="配乐试听已生成", progress=100,
+                result={"materialId": material["id"], "audioPreview": True})
+            return
         source = self.services.safe_relative_file(
             self.services.VIDEO_DIR, material["file_path"]
         )
@@ -327,6 +425,11 @@ class Worker:
                 asyncio.run(self.publish())
             elif kind == "preview":
                 self.preview()
+            elif kind == "audio_import":
+                from sau_web.audio import AudioLibrary, import_network
+                asset = import_network(AudioLibrary(self.home, self.store), self.services, self.task["payload"], self.update)
+                self.update(status="succeeded", phase="音乐已导入" + ("（试听片段）" if asset["is_preview"] else ""),
+                    progress=100, result={"audioId": asset["id"]})
             self.record(self.store.get(self.id)["phase"])
         except Exception as exc:
             # A receipt persisted before a later crash takes precedence.

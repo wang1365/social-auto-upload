@@ -7,16 +7,14 @@ export type Material = components["schemas"]["Material"];
 export type MaterialPage = components["schemas"]["MaterialPage"];
 export type PublishItem = Omit<
   components["schemas"]["PublishItem"],
-  "description" | "tags"
-> & { description: string; tags: string[] };
+  "description" | "tags" | "audio_edit"
+> & {
+  description: string;
+  tags: string[];
+  audio_edit?: import("./audio-edit").AudioEdit | null;
+};
 export type Batch = components["schemas"]["BatchResult"];
 export type TaskEvent = components["schemas"]["TaskEvent"];
-export type BrowserState = components["schemas"]["BrowserState"];
-export type BrowserAction = Pick<
-  components["schemas"]["BrowserAction"],
-  "kind"
-> &
-  Partial<Omit<components["schemas"]["BrowserAction"], "kind">>;
 export const prefix = "/api/v2";
 let token = "";
 let authenticating: Promise<void> | null = null;

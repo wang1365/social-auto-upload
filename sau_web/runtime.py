@@ -107,6 +107,7 @@ class Runtime:
             "login": 2,
             "check": 2,
             "preview": 1,
+            "audio_import": 2,
         }
         running = [task for _, task, _ in self.processes.values()]
         accounts = {task["account_id"] for task in running if task["account_id"]}

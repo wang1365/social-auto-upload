@@ -2,7 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Kind = Literal["publish", "download", "processing", "login", "check", "preview"]
+Kind = Literal["publish", "download", "processing", "login", "check", "preview", "audio_import"]
 Status = Literal[
     "queued", "running", "succeeded", "failed", "cancelled", "interrupted", "unknown"
 ]
@@ -21,11 +21,32 @@ class LoginInput(Input):
     headed: bool = False
 
 
+class AudioEdit(Input):
+    audio_id: int = Field(gt=0)
+    mode: Literal["mix", "replace"] = "mix"
+    original_volume: float = Field(default=100, ge=0, le=100, allow_inf_nan=False)
+    music_volume: float = Field(default=20, ge=0, le=100, allow_inf_nan=False)
+    start: float = Field(default=0, ge=0, allow_inf_nan=False)
+    loop: bool = True
+    fade_in: float = Field(default=1, ge=0, le=5, allow_inf_nan=False)
+    fade_out: float = Field(default=1, ge=0, le=5, allow_inf_nan=False)
+
+
+class AudioImport(Input):
+    url: str = Field(min_length=1, max_length=2000)
+    allow_preview: bool = False
+
+
+class AudioRename(Input):
+    name: str = Field(min_length=1, max_length=180)
+
+
 class PublishItem(Input):
     material_id: int = Field(gt=0)
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=5000)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    audio_edit: AudioEdit | None = None
 
     @field_validator("tags")
     @classmethod
@@ -45,7 +66,10 @@ class PublishBatch(Input):
 
 class DownloadInput(Input):
     url: str = Field(min_length=1, max_length=2000)
-    subtitles: bool = True
+    subtitles: bool = False
+    preprocess: bool | None = None
+    processing_config: dict[str, Any] | None = None
+    audio_edit: AudioEdit | None = None
 
 
 class YouTubeDownloadInput(DownloadInput):
@@ -54,41 +78,54 @@ class YouTubeDownloadInput(DownloadInput):
     description: str = Field(default="", max_length=5000)
     tags: list[str] = Field(default_factory=list, max_length=20)
     account_ids: list[int] = Field(default_factory=list, max_length=100)
+    preprocess: bool = False
 
 
-class BrowserAction(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["navigate", "back", "forward", "reload", "click", "scroll", "key", "text", "show", "resize", "unmute"]
-    text: str = Field(default="", max_length=4000)
-    x: float = Field(default=0, ge=0, le=2560)
-    y: float = Field(default=0, ge=0, le=1440)
-    width: int = Field(default=1280, ge=640, le=2560)
-    height: int = Field(default=800, ge=360, le=1440)
-    dx: float = Field(default=0, ge=-5000, le=5000)
-    dy: float = Field(default=0, ge=-5000, le=5000)
-    clicks: int = Field(default=1, ge=1, le=2)
+class YouTubeTitleInput(Input):
+    url: str = Field(min_length=1, max_length=2000)
+    optimize: bool = True
 
 
-class BrowserState(BaseModel):
-    active: bool
+class TelegramDownloadInput(YouTubeDownloadInput):
+    pass
+
+
+class TelegramTitleInput(YouTubeTitleInput):
+    pass
+
+
+class TitleAssistInput(Input):
+    title: str = Field(min_length=1, max_length=2000)
+    action: Literal["translate", "recommend"]
+
+
+class TitlePreview(BaseModel):
     url: str
-    title: str
-    video_url: str | None
-    image: str
-    width: int
-    height: int
-    message: str
-    revision: int = 0
+    original: str
+    translated: str = ""
+    recommendations: list[str] = Field(default_factory=list)
+    warning: str = ""
 
 
-class MediaOffer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    type: Literal["offer"]
-    sdp: str = Field(min_length=1, max_length=100000)
+class TitleAssistResult(BaseModel):
+    titles: list[str]
 
 
 class ProcessingInput(Input):
     material_id: int = Field(gt=0)
+    processing_config: dict[str, Any] | None = None
+    preprocess: bool = True
+    audio_edit: AudioEdit | None = None
+
+
+class AudioPreviewInput(ProcessingInput):
+    preprocess: bool = False
+    audio_edit: AudioEdit
+
+
+class ProcessingPreviewInput(Input):
+    material_id: int = Field(gt=0)
+    processing_config: dict[str, Any] | None = None
 
 
 class LLMInput(Input):

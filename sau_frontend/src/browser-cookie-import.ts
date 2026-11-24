@@ -10,7 +10,11 @@ interface HelperResponse {
 
 export class BrowserHelperUnavailable extends Error {}
 
-function request(type: string, timeout: number): Promise<HelperResponse> {
+function request(
+  type: string,
+  timeout: number,
+  provider = "youtube",
+): Promise<HelperResponse> {
   return new Promise((resolve, reject) => {
     const requestId = crypto.randomUUID();
     const origin = window.location.origin;
@@ -38,7 +42,7 @@ function request(type: string, timeout: number): Promise<HelperResponse> {
       );
     }, timeout);
     window.addEventListener("message", receive);
-    window.postMessage({ type, requestId }, origin);
+    window.postMessage({ type, requestId, provider }, origin);
   });
 }
 
@@ -46,10 +50,24 @@ export async function importYouTubeCookiesFromBrowser(): Promise<
   BrowserCookie[]
 > {
   const status = await request("SAU_BROWSER_HELPER_PING", 1500);
-  if (!status.ok || status.version !== 1)
+  if (!status.ok || !status.version || status.version < 1)
     throw new BrowserHelperUnavailable("请更新浏览器助手");
   const result = await request("SAU_BROWSER_HELPER_IMPORT", 10000);
   if (!result.ok || !Array.isArray(result.cookies))
     throw new Error(result.error || "无法读取当前浏览器的 YouTube 登录凭据");
+  return result.cookies;
+}
+
+export async function importQQMusicCookiesFromBrowser(): Promise<
+  BrowserCookie[]
+> {
+  const status = await request("SAU_BROWSER_HELPER_PING", 1500);
+  if (!status.ok || !status.version || status.version < 3)
+    throw new BrowserHelperUnavailable(
+      "请更新浏览器助手至 2.1.0，以读取 QQ、微信及新版 QQ 音乐登录态",
+    );
+  const result = await request("SAU_BROWSER_HELPER_IMPORT", 10000, "qqmusic");
+  if (!result.ok || !Array.isArray(result.cookies))
+    throw new Error(result.error || "无法读取 QQ 音乐登录凭据");
   return result.cookies;
 }

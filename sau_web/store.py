@@ -68,6 +68,22 @@ class Store:
                     PRAGMA user_version=2;
                 """)
             conn.execute("PRAGMA journal_mode=WAL")
+            if version < 3:
+                if version >= 2:
+                    backup = self.database.with_name(f"database.pre-v3.{uuid.uuid4().hex[:8]}.db")
+                    with closing(sqlite3.connect(backup)) as destination:
+                        conn.backup(destination)
+                conn.executescript("""
+                    CREATE TABLE IF NOT EXISTS audio_assets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                        artist TEXT NOT NULL DEFAULT '', file_path TEXT NOT NULL,
+                        duration REAL NOT NULL, size INTEGER NOT NULL,
+                        sha256 TEXT NOT NULL, source TEXT NOT NULL,
+                        is_preview INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS audio_assets_hash ON audio_assets(sha256);
+                    PRAGMA user_version=3;
+                """)
 
     @staticmethod
     def decode(row):
@@ -149,6 +165,10 @@ class Store:
                 (batch_id, key, fingerprint, now()),
             )
             for job in jobs:
+                if job.get("prepare"):
+                    self._insert(conn, "processing", job["title"], job["prepare"],
+                        parent_id=batch_id, material_id=job["material_id"])
+                    continue
                 self._insert(
                     conn,
                     "publish",
@@ -161,9 +181,12 @@ class Store:
             return batch_id
 
     def create_youtube_download(self, key, fingerprint, payload):
+        return self.create_link_download(key, fingerprint, payload)
+
+    def create_link_download(self, key, fingerprint, payload):
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            key = "youtube:" + key
+            key = payload.get("source", "youtube") + ":" + key
             existing = conn.execute("SELECT * FROM web_batches WHERE request_key=?", (key,)).fetchone()
             if existing:
                 if existing["fingerprint"] != fingerprint:
@@ -201,8 +224,10 @@ class Store:
                         publish_ids.append(self._insert(conn, "publish", job["title"], payload,
                             parent_id=task_id, account_id=job["account_id"], material_id=result["materialId"]))
             result = {**result, "publishTaskIds": publish_ids}
+            completed = ("视频加工完成" if result.get("processing") or result.get("audio")
+                else "下载完成")
             conn.execute("UPDATE web_tasks SET status='succeeded',phase=?,progress=100,result=?,error=?,updated_at=? WHERE id=?",
-                ("下载完成，已创建发布任务" if publish_ids else "下载完成", json.dumps(result, ensure_ascii=False), problem, now(), task_id))
+                (completed + "，已创建发布任务" if publish_ids else completed, json.dumps(result, ensure_ascii=False), problem, now(), task_id))
             self._event(conn, task_id, "task", {"id": task_id, "status": "succeeded"})
             self._mark_retry_result(conn, task_id, "succeeded")
 

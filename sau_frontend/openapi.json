@@ -829,6 +829,81 @@
         }
       }
     },
+    "/api/v2/processing-previews": {
+      "post": {
+        "summary": "Processing Preview",
+        "operationId": "processing_preview_api_v2_processing_previews_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessingPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/processing-previews/{task_id}/video": {
+      "get": {
+        "summary": "Processing Preview Video",
+        "operationId": "processing_preview_video_api_v2_processing_previews__task_id__video_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/downloads": {
       "post": {
         "summary": "Download",
@@ -867,150 +942,15 @@
         }
       }
     },
-    "/api/v2/youtube/browser": {
-      "get": {
-        "summary": "Youtube State",
-        "operationId": "youtube_state_api_v2_youtube_browser_get",
-        "parameters": [
-          {
-            "name": "snapshot",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Snapshot"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserState"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Youtube Close",
-        "operationId": "youtube_close_api_v2_youtube_browser_delete",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          }
-        }
-      }
-    },
-    "/api/v2/youtube/browser/media": {
+    "/api/v2/youtube/title-preview": {
       "post": {
-        "summary": "Youtube Media",
-        "operationId": "youtube_media_api_v2_youtube_browser_media_post",
+        "summary": "Youtube Title Preview",
+        "operationId": "youtube_title_preview_api_v2_youtube_title_preview_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MediaOffer"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/youtube/browser/media/{peer_id}": {
-      "delete": {
-        "summary": "Youtube Media Close",
-        "operationId": "youtube_media_close_api_v2_youtube_browser_media__peer_id__delete",
-        "parameters": [
-          {
-            "name": "peer_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Peer Id"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/youtube/browser/start": {
-      "post": {
-        "summary": "Youtube Start",
-        "operationId": "youtube_start_api_v2_youtube_browser_start_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserState"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/youtube/browser/action": {
-      "post": {
-        "summary": "Youtube Action",
-        "operationId": "youtube_action_api_v2_youtube_browser_action_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrowserAction"
+                "$ref": "#/components/schemas/YouTubeTitleInput"
               }
             }
           },
@@ -1022,7 +962,83 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BrowserState"
+                  "$ref": "#/components/schemas/TitlePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/telegram/title-preview": {
+      "post": {
+        "summary": "Telegram Title Preview",
+        "operationId": "telegram_title_preview_api_v2_telegram_title_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramTitleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitlePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/titles/assist": {
+      "post": {
+        "summary": "Title Assist",
+        "operationId": "title_assist_api_v2_titles_assist_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TitleAssistInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleAssistResult"
                 }
               }
             }
@@ -1049,6 +1065,44 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/YouTubeDownloadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/telegram/downloads": {
+      "post": {
+        "summary": "Telegram Download",
+        "operationId": "telegram_download_api_v2_telegram_downloads_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramDownloadInput"
               }
             }
           },
@@ -1116,6 +1170,441 @@
         }
       }
     },
+    "/api/v2/audio": {
+      "get": {
+        "summary": "List Audio",
+        "operationId": "list_audio_api_v2_audio_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "",
+                "local",
+                "direct",
+                "youtube",
+                "qqmusic"
+              ],
+              "type": "string",
+              "default": "",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Upload Audio",
+        "operationId": "upload_audio_api_v2_audio_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_audio_api_v2_audio_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/audio/imports": {
+      "post": {
+        "summary": "Import Audio",
+        "operationId": "import_audio_api_v2_audio_imports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/audio/{audio_id}/stream": {
+      "get": {
+        "summary": "Audio Stream",
+        "operationId": "audio_stream_api_v2_audio__audio_id__stream_get",
+        "parameters": [
+          {
+            "name": "audio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Audio Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/audio/{audio_id}": {
+      "get": {
+        "summary": "Get Audio",
+        "operationId": "get_audio_api_v2_audio__audio_id__get",
+        "parameters": [
+          {
+            "name": "audio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Audio Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Rename Audio",
+        "operationId": "rename_audio_api_v2_audio__audio_id__patch",
+        "parameters": [
+          {
+            "name": "audio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Audio Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Audio",
+        "operationId": "delete_audio_api_v2_audio__audio_id__delete",
+        "parameters": [
+          {
+            "name": "audio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Audio Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/audio-previews": {
+      "post": {
+        "summary": "Audio Preview",
+        "operationId": "audio_preview_api_v2_audio_previews_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/audio-previews/{task_id}/video": {
+      "get": {
+        "summary": "Preview Video",
+        "operationId": "preview_video_api_v2_audio_previews__task_id__video_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/settings/qqmusic-cookie": {
+      "get": {
+        "summary": "Qq Status",
+        "operationId": "qq_status_api_v2_settings_qqmusic_cookie_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Qq Clear",
+        "operationId": "qq_clear_api_v2_settings_qqmusic_cookie_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/v2/settings/qqmusic-cookie/browser": {
+      "post": {
+        "summary": "Qq Import",
+        "operationId": "qq_import_api_v2_settings_qqmusic_cookie_browser_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserCookieImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/tasks": {
       "get": {
         "summary": "Tasks",
@@ -1134,7 +1623,8 @@
                     "processing",
                     "login",
                     "check",
-                    "preview"
+                    "preview",
+                    "audio_import"
                   ],
                   "type": "string"
                 },
@@ -1661,6 +2151,142 @@
         ],
         "title": "AccountInput"
       },
+      "AudioEdit": {
+        "properties": {
+          "audio_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Audio Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "mix",
+              "replace"
+            ],
+            "title": "Mode",
+            "default": "mix"
+          },
+          "original_volume": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Original Volume",
+            "default": 100
+          },
+          "music_volume": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Music Volume",
+            "default": 20
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start",
+            "default": 0
+          },
+          "loop": {
+            "type": "boolean",
+            "title": "Loop",
+            "default": true
+          },
+          "fade_in": {
+            "type": "number",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Fade In",
+            "default": 1
+          },
+          "fade_out": {
+            "type": "number",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Fade Out",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "audio_id"
+        ],
+        "title": "AudioEdit"
+      },
+      "AudioImport": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "allow_preview": {
+            "type": "boolean",
+            "title": "Allow Preview",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "AudioImport"
+      },
+      "AudioPreviewInput": {
+        "properties": {
+          "material_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Material Id"
+          },
+          "processing_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Config"
+          },
+          "preprocess": {
+            "type": "boolean",
+            "title": "Preprocess",
+            "default": false
+          },
+          "audio_edit": {
+            "$ref": "#/components/schemas/AudioEdit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "material_id",
+          "audio_edit"
+        ],
+        "title": "AudioPreviewInput"
+      },
+      "AudioRename": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "AudioRename"
+      },
       "BatchResult": {
         "properties": {
           "id": {
@@ -1696,6 +2322,23 @@
         ],
         "title": "Body_import_cookie_api_v2_accounts__account_id__cookie_post"
       },
+      "Body_upload_audio_api_v2_audio_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string",
+              "contentMediaType": "application/octet-stream"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_audio_api_v2_audio_post"
+      },
       "Body_upload_materials_api_v2_materials_post": {
         "properties": {
           "files": {
@@ -1726,88 +2369,6 @@
           "file"
         ],
         "title": "Body_youtube_cookie_api_v2_settings_youtube_cookie_post"
-      },
-      "BrowserAction": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "navigate",
-              "back",
-              "forward",
-              "reload",
-              "click",
-              "scroll",
-              "key",
-              "text",
-              "show",
-              "resize",
-              "unmute"
-            ],
-            "title": "Kind"
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 4000,
-            "title": "Text",
-            "default": ""
-          },
-          "x": {
-            "type": "number",
-            "maximum": 2560.0,
-            "minimum": 0.0,
-            "title": "X",
-            "default": 0
-          },
-          "y": {
-            "type": "number",
-            "maximum": 1440.0,
-            "minimum": 0.0,
-            "title": "Y",
-            "default": 0
-          },
-          "width": {
-            "type": "integer",
-            "maximum": 2560.0,
-            "minimum": 640.0,
-            "title": "Width",
-            "default": 1280
-          },
-          "height": {
-            "type": "integer",
-            "maximum": 1440.0,
-            "minimum": 360.0,
-            "title": "Height",
-            "default": 800
-          },
-          "dx": {
-            "type": "number",
-            "maximum": 5000.0,
-            "minimum": -5000.0,
-            "title": "Dx",
-            "default": 0
-          },
-          "dy": {
-            "type": "number",
-            "maximum": 5000.0,
-            "minimum": -5000.0,
-            "title": "Dy",
-            "default": 0
-          },
-          "clicks": {
-            "type": "integer",
-            "maximum": 2.0,
-            "minimum": 1.0,
-            "title": "Clicks",
-            "default": 1
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "kind"
-        ],
-        "title": "BrowserAction"
       },
       "BrowserCookie": {
         "properties": {
@@ -1884,66 +2445,6 @@
         ],
         "title": "BrowserCookieImport"
       },
-      "BrowserState": {
-        "properties": {
-          "active": {
-            "type": "boolean",
-            "title": "Active"
-          },
-          "url": {
-            "type": "string",
-            "title": "Url"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "video_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Video Url"
-          },
-          "image": {
-            "type": "string",
-            "title": "Image"
-          },
-          "width": {
-            "type": "integer",
-            "title": "Width"
-          },
-          "height": {
-            "type": "integer",
-            "title": "Height"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "required": [
-          "active",
-          "url",
-          "title",
-          "video_url",
-          "image",
-          "width",
-          "height",
-          "message"
-        ],
-        "title": "BrowserState"
-      },
       "DownloadInput": {
         "properties": {
           "url": {
@@ -1955,7 +2456,40 @@
           "subtitles": {
             "type": "boolean",
             "title": "Subtitles",
-            "default": true
+            "default": false
+          },
+          "preprocess": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preprocess"
+          },
+          "processing_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Config"
+          },
+          "audio_edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -2201,34 +2735,39 @@
         ],
         "title": "MaterialPage"
       },
-      "MediaOffer": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "offer",
-            "title": "Type"
-          },
-          "sdp": {
-            "type": "string",
-            "maxLength": 100000,
-            "minLength": 1,
-            "title": "Sdp"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type",
-          "sdp"
-        ],
-        "title": "MediaOffer"
-      },
       "ProcessingInput": {
         "properties": {
           "material_id": {
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Material Id"
+          },
+          "processing_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Config"
+          },
+          "preprocess": {
+            "type": "boolean",
+            "title": "Preprocess",
+            "default": true
+          },
+          "audio_edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -2237,6 +2776,33 @@
           "material_id"
         ],
         "title": "ProcessingInput"
+      },
+      "ProcessingPreviewInput": {
+        "properties": {
+          "material_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Material Id"
+          },
+          "processing_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Config"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "material_id"
+        ],
+        "title": "ProcessingPreviewInput"
       },
       "PublishBatch": {
         "properties": {
@@ -2300,6 +2866,16 @@
             "type": "array",
             "maxItems": 20,
             "title": "Tags"
+          },
+          "audio_edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -2385,7 +2961,8 @@
               "processing",
               "login",
               "check",
-              "preview"
+              "preview",
+              "audio_import"
             ],
             "title": "Kind"
           },
@@ -2569,6 +3146,186 @@
         ],
         "title": "TaskEvent"
       },
+      "TelegramDownloadInput": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "subtitles": {
+            "type": "boolean",
+            "title": "Subtitles",
+            "default": false
+          },
+          "preprocess": {
+            "type": "boolean",
+            "title": "Preprocess",
+            "default": false
+          },
+          "processing_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Config"
+          },
+          "audio_edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_key": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 8,
+            "title": "Request Key"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000,
+            "title": "Description",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Tags"
+          },
+          "account_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Account Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "request_key"
+        ],
+        "title": "TelegramDownloadInput"
+      },
+      "TelegramTitleInput": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "optimize": {
+            "type": "boolean",
+            "title": "Optimize",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "TelegramTitleInput"
+      },
+      "TitleAssistInput": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "translate",
+              "recommend"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "action"
+        ],
+        "title": "TitleAssistInput"
+      },
+      "TitleAssistResult": {
+        "properties": {
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Titles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "titles"
+        ],
+        "title": "TitleAssistResult"
+      },
+      "TitlePreview": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "original": {
+            "type": "string",
+            "title": "Original"
+          },
+          "translated": {
+            "type": "string",
+            "title": "Translated",
+            "default": ""
+          },
+          "recommendations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          },
+          "warning": {
+            "type": "string",
+            "title": "Warning",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "original"
+        ],
+        "title": "TitlePreview"
+      },
       "TranslationInput": {
         "properties": {
           "autoTranslateTitle": {
@@ -2632,7 +3389,34 @@
           "subtitles": {
             "type": "boolean",
             "title": "Subtitles",
-            "default": true
+            "default": false
+          },
+          "preprocess": {
+            "type": "boolean",
+            "title": "Preprocess",
+            "default": false
+          },
+          "processing_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Config"
+          },
+          "audio_edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_key": {
             "type": "string",
@@ -2676,6 +3460,27 @@
           "request_key"
         ],
         "title": "YouTubeDownloadInput"
+      },
+      "YouTubeTitleInput": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "optimize": {
+            "type": "boolean",
+            "title": "Optimize",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "YouTubeTitleInput"
       }
     }
   }

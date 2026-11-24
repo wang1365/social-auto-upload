@@ -31,10 +31,12 @@ from myUtils.postVideo import (
     post_video_xhs,
 )
 from myUtils.translation import translate_subtitle_file_to_zh
+from myUtils.telegram_downloader import telegram_video_url, extract_telegram_metadata, download_telegram_video, diagnose_telegram_error
 from sau_core.title_translation import configuration, save_configuration, translate_title_to_zh
 from myUtils.youtube_downloader import (
     classify_ytdlp_error,
     download_video,
+    diagnose_download_error,
     embed_subtitle_into_video,
     extract_video_metadata,
     is_playlist_url,
@@ -789,13 +791,15 @@ class ProcessingService:
 class DownloadService:
     def __init__(self, processing_service: ProcessingService | None = None):
         self.processing_service = processing_service or ProcessingService()
+        self.auto_process: bool | None = None
+        self.embed_subtitles = True
         self.tasks: dict[str, dict] = {}
         self.lock = threading.Lock()
 
     def create_youtube_download_task(
         self,
         url: str,
-        download_subtitles: bool = True,
+        download_subtitles: bool = False,
         callback: ProgressCallback | None = None,
         *,
         background: bool = True,
@@ -833,20 +837,42 @@ class DownloadService:
                 raise ServiceError("Task not found", "not_found")
             return self._serialize_youtube_task(dict(task), include_subtitle_text=include_subtitle_text)
 
+    def create_telegram_download_task(self, url, callback=None, *, background=True):
+        url = telegram_video_url(url)
+        if not url:
+            raise ServiceError("请输入 Telegram 公开频道的消息链接（https://t.me/频道名/消息编号）", "invalid_url")
+        task_id = uuid.uuid4().hex
+        with self.lock:
+            self.tasks[task_id] = self._new_task(task_id, url, False)
+        if background:
+            threading.Thread(target=self._process_telegram_download,
+                             args=(task_id, url, callback), daemon=True).start()
+        return task_id
+
+    def _process_telegram_download(self, task_id, url, callback):
+        self._process_video_download(task_id, url, False, callback, source="telegram")
+
     def _process_youtube_download(self, task_id, url, download_subtitles, callback):
+        self._process_video_download(task_id, url, download_subtitles, callback)
+
+    def _process_video_download(self, task_id, url, download_subtitles, callback, *, source="youtube"):
+        telegram = source == "telegram"
+        platform = "Telegram" if telegram else "YouTube"
         try:
             self._update_task(task_id, status="downloading", phase="metadata", progress_text="正在读取视频信息")
             self._emit(callback, task_id)
-            cookie_path = get_youtube_cookie_path()
+            cookie_path = None if telegram else get_youtube_cookie_path()
             proxy = get_system_setting("download_proxy", "").strip() or None
-            metadata = extract_video_metadata(
+            metadata = (extract_telegram_metadata if telegram else extract_video_metadata)(
                 url,
                 proxy=proxy,
                 cookiefile=str(cookie_path) if cookie_path else None,
             )
-            title = metadata.get("title") or f"youtube_{task_id[:8]}"
+            title = metadata.get("title") or f"{source}_{task_id[:8]}"
             translated_title = translate_title_to_zh(title)
             safe_title = sanitize_filename(translated_title or title)
+            if telegram:
+                safe_title = f"{safe_title[:160]}-{task_id[:8]}"
             self._update_task(
                 task_id,
                 video_id=metadata.get("id"),
@@ -867,7 +893,7 @@ class DownloadService:
                 )
                 self._emit(callback, task_id)
 
-            final_path, subtitle_path = download_video(
+            final_path, subtitle_path = (download_telegram_video if telegram else download_video)(
                 url,
                 VIDEO_DIR,
                 safe_title,
@@ -876,9 +902,9 @@ class DownloadService:
                 cookiefile=str(cookie_path) if cookie_path else None,
                 proxy=proxy,
             )
-            _logger.info("YouTube 下载完成: %s -> %s", task_id, final_path)
+            _logger.info("%s 下载完成: %s -> %s", platform, task_id, final_path)
             subtitle_relative = subtitle_path.name if subtitle_path else None
-            if subtitle_path:
+            if subtitle_path and self.embed_subtitles:
                 translate_subtitle_file_to_zh(subtitle_path)
                 embedded_path = embed_subtitle_into_video(final_path, subtitle_path)
                 if embedded_path:
@@ -889,12 +915,12 @@ class DownloadService:
                 filepath=final_path.name,
                 filesize_mb=round(final_path.stat().st_size / (1024 * 1024), 2),
                 source_url=url,
-                source_type="youtube",
+                source_type=source,
                 video_title=title,
                 video_title_zh=translated_title,
                 video_description=metadata.get("description"),
                 subtitle_path=subtitle_relative,
-                display_tags=["YouTube"],
+                display_tags=[platform],
                 video_resolution=resolution,
             )
             self._update_task(
@@ -913,7 +939,8 @@ class DownloadService:
                 video_description=metadata.get("description"),
                 subtitle_file_path=subtitle_relative,
             )
-            if get_video_processing_settings().get("autoProcess", True):
+            auto_process = self.auto_process if self.auto_process is not None else get_video_processing_settings().get("autoProcess", True)
+            if auto_process:
                 def on_processing_progress(event):
                     data = event.get("data", {}) if isinstance(event, dict) else {}
                     self._update_task(
@@ -944,7 +971,9 @@ class DownloadService:
                 )
         except Exception as exc:
             error_code, error_message, error_detail = classify_ytdlp_error(exc)
-            _logger.error("YouTube 下载任务 %s 失败: [%s] %s — %s", task_id, error_code, error_message, exc, exc_info=True)
+            if telegram:
+                error_message = "Telegram 视频下载失败，请检查下载代理及该消息是否可在网页公开播放"
+            _logger.error("%s 下载任务 %s 失败: [%s] %s — %s", platform, task_id, error_code, error_message, exc, exc_info=True)
             self._update_task(
                 task_id,
                 status="failed",
@@ -1060,6 +1089,7 @@ class DownloadService:
         subtitle_text = task.get("subtitle_text") or ""
         if include_subtitle_text and not subtitle_text:
             subtitle_text = read_subtitle_text(task.get("subtitle_file_path"))
+        diagnose = diagnose_telegram_error if telegram_video_url(task.get("source_url")) else diagnose_download_error
         return {
             "taskId": task["task_id"],
             "status": task["status"],
@@ -1074,13 +1104,14 @@ class DownloadService:
             "errorCode": task["error_code"],
             "errorMessage": task["error_message"],
             "errorDetail": task["error_detail"],
+            "failure": diagnose(Exception(task.get("error_detail") or task.get("error_message") or "下载失败")) if task["status"] == "failed" else None,
             "sourceUrl": task.get("source_url"),
             "videoId": task.get("video_id"),
             "videoTitle": task.get("video_title"),
             "videoTitleZh": task.get("video_title_zh"),
             "videoDescription": task.get("video_description"),
             "resolution": task.get("video_resolution"),
-            "downloadSubtitles": task.get("download_subtitles", True),
+            "downloadSubtitles": task.get("download_subtitles", False),
             "subtitleFilePath": task.get("subtitle_file_path"),
             "subtitleText": subtitle_text if include_subtitle_text else None,
             "filename": task.get("filename"),

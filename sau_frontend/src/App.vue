@@ -5,8 +5,9 @@ import {
   House,
   Promotion,
   FolderOpened,
+  Film,
+  Headset,
   Download,
-  VideoPlay,
   User,
   Setting,
   ArrowRight,
@@ -23,7 +24,8 @@ const links = [
   { path: "/", label: "工作台", icon: House },
   { path: "/publish", label: "发布中心", icon: Promotion },
   { path: "/materials", label: "素材库", icon: FolderOpened },
-  { path: "/youtube", label: "YouTube 浏览", icon: VideoPlay },
+  { path: "/processing", label: "视频处理", icon: Film },
+  { path: "/music", label: "音乐库", icon: Headset },
   { path: "/downloads", label: "下载中心", icon: Download },
   { path: "/accounts", label: "账号管理", icon: User },
   { path: "/settings", label: "设置", icon: Setting },
@@ -40,10 +42,7 @@ onUnmounted(() => disconnect());
 
 <template>
   <el-config-provider>
-    <div
-      class="app-shell"
-      :class="{ 'youtube-route': route.path === '/youtube' }"
-    >
+    <div class="app-shell">
       <aside class="sidebar">
         <router-link to="/" class="brand"
           ><span class="brand-mark"><i></i><i></i><i></i></span
@@ -57,6 +56,9 @@ onUnmounted(() => disconnect());
             :key="link.path"
             :to="link.path"
             class="nav-item"
+            :title="link.label"
+            :aria-label="link.label"
+            :aria-current="route.path === link.path ? 'page' : undefined"
             :class="{ selected: route.path === link.path }"
             ><el-icon><component :is="link.icon" /></el-icon
             ><span>{{ link.label }}</span
@@ -95,7 +97,14 @@ onUnmounted(() => disconnect());
           show-icon
           class="offline-banner"
         />
-        <main class="page-content"><router-view /></main>
+        <main class="page-content">
+          <div
+            class="page-view"
+            :class="'view-' + (route.path.slice(1) || 'dashboard')"
+          >
+            <router-view />
+          </div>
+        </main>
       </div>
     </div>
     <TaskDrawer />

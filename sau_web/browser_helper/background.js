@@ -1,4 +1,8 @@
 /* Reads through the browser's own API; never decrypts browser database files. */
+const qqMusicCookieNames = new Set([
+  "uin", "qqmusic_uin", "qqmusic_key", "qm_keyst", "fqm_pvqid",
+  "wxuin", "wxqqmusic_key", "musicid", "musickey", "login_type",
+]);
 function allowedSender(sender) {
   try {
     const url = new URL(sender.url);
@@ -14,7 +18,9 @@ function allowedSender(sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "SAU_READ_YOUTUBE_COOKIES") return;
+  if (!["SAU_READ_YOUTUBE_COOKIES", "SAU_READ_QQMUSIC_COOKIES"].includes(message?.type)) return;
+  const qq = message.type === "SAU_READ_QQMUSIC_COOKIES";
+  const roots = qq ? ["qq.com"] : ["youtube.com", "google.com"];
   if (!allowedSender(sender)) {
     sendResponse({ ok: false, error: "请从本机拾光分发的设置页面导入" });
     return;
@@ -26,7 +32,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     )?.id;
     if (!storeId) throw new Error("store unavailable");
     const groups = await Promise.all(
-      ["youtube.com", "google.com"].map((domain) =>
+      roots.map((domain) =>
         chrome.cookies.getAll({ domain, storeId }),
       ),
     );
@@ -35,9 +41,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .filter((cookie) => {
         const host = cookie.domain.replace(/^\./, "").toLowerCase();
         return (
-          ["youtube.com", "google.com"].some(
+          roots.some(
             (root) => host === root || host.endsWith("." + root),
           ) &&
+          (!qq || ((host === "qq.com" || host === "y.qq.com" || host.endsWith(".y.qq.com")) && qqMusicCookieNames.has(cookie.name))) &&
           !cookie.partitionKey &&
           (cookie.session || cookie.expirationDate > Date.now() / 1000)
         );
@@ -56,7 +63,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({
       ok: false,
       error:
-        "无法读取当前浏览器的登录凭据，请确认助手有 YouTube 和 Google 的访问权限",
+        "无法读取当前浏览器的登录凭据，请确认已更新助手并授予对应网站访问权限",
     }),
   );
   return true;

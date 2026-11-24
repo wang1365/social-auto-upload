@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { Plus, Download, VideoPlay } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
-import { post } from "../api";
+import { api, post } from "../api";
+import MusicEditor from "../components/MusicEditor.vue";
+import type { AudioEdit } from "../audio-edit";
+import ProcessingOptions from "../components/ProcessingOptions.vue";
 import {
   act,
   date,
@@ -15,11 +18,26 @@ import {
 import TaskTable from "../components/TaskTable.vue";
 const dialog = ref(false),
   url = ref(""),
-  subtitles = ref(true),
+  subtitles = ref(false),
   busy = ref(false);
-const tasks = computed(() =>
-  state.tasks.filter((t) => ["download", "processing"].includes(t.kind)),
+const tab = ref("tasks");
+const preprocess = ref(false);
+const audioEdit = ref<AudioEdit | null>(null);
+const processingDialog = ref(false);
+const processingConfig = ref<Record<string, any>>({});
+onMounted(() =>
+  act(async () => {
+    const settings = await api<{ videoProcessing: Record<string, any> }>(
+      "/settings",
+    );
+    processingConfig.value = { ...settings.videoProcessing };
+  }),
 );
+const tasks = computed(() => state.tasks.filter((t) => t.kind === "download"));
+function openDownload() {
+  subtitles.value = false;
+  dialog.value = true;
+}
 const history = computed(() => {
   const known = new Set(state.tasks.map((t) => Number(t.result.materialId)));
   return state.materials.filter(
@@ -36,6 +54,9 @@ async function submit() {
     const result = await post<{ id: string }>("/downloads", {
       url: url.value,
       subtitles: subtitles.value,
+      preprocess: preprocess.value,
+      audio_edit: audioEdit.value,
+      processing_config: preprocess.value ? processingConfig.value : undefined,
     });
     dialog.value = false;
     url.value = "";
@@ -49,11 +70,11 @@ async function submit() {
 <template>
   <div class="page-heading">
     <div>
-      <div class="eyebrow">下载与处理</div>
+      <div class="eyebrow">视频下载</div>
       <h1>下载中心</h1>
-      <p>下载、字幕与视频处理，进度尽在掌握。</p>
+      <p>下载视频与字幕，完成后进入素材库。</p>
     </div>
-    <el-button type="primary" :icon="Plus" @click="dialog = true"
+    <el-button type="primary" :icon="Plus" @click="openDownload"
       >新建下载</el-button
     >
   </div>
@@ -62,8 +83,18 @@ async function submit() {
     ><span>支持单条 YouTube 视频下载，完成后自动进入素材库。</span
     ><router-link to="/settings">下载与处理设置 →</router-link>
   </div>
-  <section class="panel"><TaskTable :tasks="tasks" /></section>
-  <section v-if="history.length" class="panel history-panel">
+  <div class="page-tabs">
+    <button :class="{ active: tab === 'tasks' }" @click="tab = 'tasks'">
+      下载任务<span class="tab-count">{{ tasks.length }}</span>
+    </button>
+    <button :class="{ active: tab === 'history' }" @click="tab = 'history'">
+      历史素材<span class="tab-count">{{ history.length }}</span>
+    </button>
+  </div>
+  <section v-if="tab === 'tasks'" class="panel">
+    <TaskTable :tasks="tasks" />
+  </section>
+  <section v-else class="panel">
     <div class="section-heading">
       <div>
         <h2>历史下载素材</h2>
@@ -71,7 +102,7 @@ async function submit() {
       </div>
       <router-link to="/materials" class="small">查看全部素材 →</router-link>
     </div>
-    <el-table :data="history"
+    <el-table :data="history" height="100%" empty-text="暂无历史下载素材"
       ><el-table-column label="视频" min-width="280"
         ><template #default="{ row }"
           ><button class="text-link" @click="previewMaterial = row">
@@ -104,8 +135,22 @@ async function submit() {
           >同时下载可用字幕</el-checkbox
         ></el-form-item
       >
+      <div class="source-options">
+        <el-checkbox v-model="preprocess">下载后预处理</el-checkbox>
+        <el-button
+          v-if="preprocess"
+          size="small"
+          @click="processingDialog = true"
+          >配置本次预处理参数</el-button
+        >
+      </div>
+      <MusicEditor
+        v-model="audioEdit"
+        :preprocess="preprocess"
+        :processing-config="processingConfig"
+      />
       <div class="info-box">
-        下载使用设置中的代理与登录凭据。若已启用自动处理，下载后会继续生成处理版本。
+        下载使用设置中的代理与登录凭据。预处理可按本次任务单独配置，原视频始终保留。
       </div></el-form
     ><template #footer
       ><el-button @click="dialog = false">取消</el-button
@@ -114,4 +159,16 @@ async function submit() {
       ></template
     ></el-dialog
   >
+  <el-dialog
+    v-model="processingDialog"
+    title="本次下载预处理参数"
+    width="min(680px, 94vw)"
+  >
+    <ProcessingOptions v-model="processingConfig" />
+    <template #footer
+      ><el-button type="primary" @click="processingDialog = false"
+        >完成配置</el-button
+      ></template
+    >
+  </el-dialog>
 </template>

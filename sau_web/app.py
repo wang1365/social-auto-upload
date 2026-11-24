@@ -26,7 +26,9 @@ from sau_web.adapters import PLATFORMS
 from sau_web.paths import default_home
 from sau_web.runtime import Runtime, configure
 from sau_web.store import ACTIVE, Conflict, Store
-from sau_web.youtube_browser import YouTubeBrowser, load_browser_cookies, youtube_video_url
+from sau_web.youtube_urls import youtube_video_url
+from myUtils.telegram_downloader import telegram_video_url, diagnose_telegram_error
+from sau_web.audio import AudioLibrary, register_audio_routes
 from sau_web.youtube_cookies import browser_cookies_to_netscape
 
 API = "/api/v2"
@@ -42,7 +44,6 @@ def create_app(home: Path | None = None, *, start_workers=True):
     token = secrets.token_urlsafe(32)
     mutation_lock = threading.RLock()
     static = Path(__file__).parent / "static"
-    youtube_browser = YouTubeBrowser(home)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -55,7 +56,6 @@ def create_app(home: Path | None = None, *, start_workers=True):
         try:
             yield
         finally:
-            await youtube_browser.close()
             if start_workers:
                 runtime.stop()
 
@@ -68,7 +68,6 @@ def create_app(home: Path | None = None, *, start_workers=True):
         openapi_url=None,
     )
     app.state.store, app.state.runtime = store, runtime
-    app.state.youtube_browser = youtube_browser
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"],
@@ -211,7 +210,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
         else:
             args = (resource_id,)
             query = """SELECT 1 FROM web_tasks WHERE status IN ('queued','running') AND
-                (account_id=? OR (kind='download' AND EXISTS
+                (account_id=? OR (kind IN ('download','processing') AND EXISTS
                 (SELECT 1 FROM json_each(payload,'$.publish_jobs') j
                 WHERE json_extract(j.value,'$.account_id')=?)))"""
             args = (resource_id, resource_id)
@@ -535,8 +534,10 @@ def create_app(home: Path | None = None, *, start_workers=True):
             jobs = []
             for item in body.items:
                 row, path = material_path(item.material_id)
+                AudioLibrary(home, store).validate_edit(item.audio_edit.model_dump() if item.audio_edit else None)
+                item_jobs = []
                 for selected in chosen_accounts:
-                    jobs.append(
+                    item_jobs.append(
                         {
                             **item.model_dump(),
                             "account_id": selected["id"],
@@ -548,6 +549,12 @@ def create_app(home: Path | None = None, *, start_workers=True):
                             else "",
                         }
                     )
+                if item.audio_edit:
+                    jobs.append({"title": item.title, "material_id": item.material_id,
+                        "prepare": {"material_id": item.material_id, "config": None,
+                            "audio_edit": item.audio_edit.model_dump(), "publish_jobs": item_jobs}})
+                else:
+                    jobs.extend(item_jobs)
             fingerprint = hashlib.sha256(
                 json.dumps(
                     body.model_dump(exclude={"request_key"}),
@@ -562,49 +569,125 @@ def create_app(home: Path | None = None, *, start_workers=True):
     def get_batch(batch_id: str):
         return store.batch(batch_id)
 
+    @app.post(API + "/processing-previews", response_model=schemas.TaskCreated, status_code=202)
+    def processing_preview(body: schemas.ProcessingPreviewInput):
+        with mutation_lock:
+            row, _path = material_path(body.material_id)
+            config = services().normalize_video_processing_config(
+                body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
+            )
+            payload = {"processing_preview": True, "config": config}
+            key = hashlib.sha256(json.dumps({"material_id": row["id"], **payload}, sort_keys=True).encode()).hexdigest()[:24]
+            payload["cache_key"] = key
+            target = home / "runtime" / "processing-previews" / (key + ".mp4")
+            for task in store.list(kind="preview", limit=10000):
+                if (task["payload"].get("processing_preview") and task["payload"].get("cache_key") == key
+                        and task["status"] in {"queued", "running", "succeeded"}
+                        and (task["status"] != "succeeded" or target.is_file())):
+                    return {"id": task["id"]}
+            return queue("preview", "预处理预览 · " + row["filename"], payload, material_id=row["id"])
+
+    @app.get(API + "/processing-previews/{task_id}/video")
+    def processing_preview_video(task_id: str):
+        task = store.get(task_id)
+        key = task["payload"].get("cache_key", "")
+        if (task["status"] != "succeeded" or not task["payload"].get("processing_preview")
+                or len(key) != 24 or any(c not in "0123456789abcdef" for c in key)):
+            error("预处理预览尚未生成", 404)
+        path = home / "runtime" / "processing-previews" / (key + ".mp4")
+        if not path.is_file():
+            error("预处理预览文件不存在，请重新生成", 404)
+        return FileResponse(path, media_type="video/mp4")
+
     @app.post(API + "/downloads", response_model=schemas.TaskCreated, status_code=202)
     def download(body: schemas.DownloadInput):
         if not services().is_supported_youtube_url(
             body.url
         ) or services().is_playlist_url(body.url):
             error("请输入单个 YouTube 视频链接，暂不支持播放列表")
-        return queue("download", body.url, body.model_dump())
+        payload = body.model_dump()
+        if body.preprocess is None and body.audio_edit:
+            payload["preprocess"] = False
+            payload.pop("processing_config")
+        elif body.preprocess is None:
+            payload.pop("preprocess")
+            payload.pop("processing_config")
+        elif body.preprocess:
+            payload["processing_config"] = services().normalize_video_processing_config(
+                body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
+            )
+        else:
+            payload.pop("processing_config")
+        with mutation_lock:
+            AudioLibrary(home, store).validate_edit(payload.get("audio_edit"))
+            return queue("download", body.url, payload)
 
-    @app.get(API + "/youtube/browser", response_model=schemas.BrowserState)
-    async def youtube_state(snapshot: bool = False):
-        return await youtube_browser.state(snapshot)
+    @app.post(API + "/youtube/title-preview", response_model=schemas.TitlePreview)
+    def youtube_title_preview(body: schemas.YouTubeTitleInput):
+        return link_title_preview(body, "youtube")
 
-    @app.post(API + "/youtube/browser/media")
-    async def youtube_media(body: schemas.MediaOffer):
-        return await youtube_browser.media_offer(body.model_dump())
+    @app.post(API + "/telegram/title-preview", response_model=schemas.TitlePreview)
+    def telegram_title_preview(body: schemas.TelegramTitleInput):
+        return link_title_preview(body, "telegram")
 
-    @app.delete(API + "/youtube/browser/media/{peer_id}", status_code=204)
-    async def youtube_media_close(peer_id: str):
-        await youtube_browser.close_media(peer_id)
-        return Response(status_code=204)
+    def link_title_preview(body, source):
+        from sau_core.title_translation import configuration, recommend_titles, translate_title_to_zh
 
-    @app.post(API + "/youtube/browser/start", response_model=schemas.BrowserState)
-    async def youtube_start():
-        cookie_file = services().get_youtube_cookie_path()
-        return await youtube_browser.start(
-            services().get_system_setting("download_proxy", "").strip(),
-            cookies=load_browser_cookies(cookie_file) if cookie_file else None,
-        )
+        telegram = source == "telegram"
+        url = (telegram_video_url if telegram else youtube_video_url)(body.url)
+        if not url:
+            error("请输入 Telegram 公开频道的消息链接（https://t.me/频道名/消息编号）" if telegram else "请输入有效的单条 YouTube 视频链接")
+        cookie = None if telegram else services().get_youtube_cookie_path()
+        try:
+            metadata = (services().extract_telegram_metadata if telegram else services().extract_video_metadata)(
+                url,
+                proxy=services().get_system_setting("download_proxy", "").strip() or None,
+                cookiefile=str(cookie) if cookie else None,
+            )
+        except Exception:
+            error("无法读取 Telegram 视频，请检查下载代理及该消息是否可在网页公开播放" if telegram else "读取视频标题失败，请检查链接、下载代理与 YouTube 登录凭据")
+        original = str(metadata.get("title") or "").strip()[:2000]
+        if not original:
+            error("未能读取视频标题，请手动填写或稍后重试")
+        result = {"url": url, "original": original}
+        if body.optimize:
+            if not configuration()["llm"]["model"]:
+                result["warning"] = "已抓取原标题；请在设置中配置大模型以翻译和推荐标题，也可直接手动填写"
+                return result
+            warnings = []
+            try:
+                result["translated"] = translate_title_to_zh(original, strict=True)
+            except ValueError as exc:
+                warnings.append(str(exc))
+            try:
+                result["recommendations"] = recommend_titles(original)
+            except ValueError as exc:
+                warnings.append(str(exc))
+            result["warning"] = "；".join(dict.fromkeys(warnings))
+        return result
 
-    @app.post(API + "/youtube/browser/action", response_model=schemas.BrowserState)
-    async def youtube_action(body: schemas.BrowserAction):
-        return await youtube_browser.action(body)
+    @app.post(API + "/titles/assist", response_model=schemas.TitleAssistResult)
+    def title_assist(body: schemas.TitleAssistInput):
+        from sau_core.title_translation import recommend_titles, translate_title_to_zh
 
-    @app.delete(API + "/youtube/browser", status_code=204)
-    async def youtube_close():
-        await youtube_browser.close()
-        return Response(status_code=204)
+        titles = [translate_title_to_zh(body.title, strict=True)] if body.action == "translate" else recommend_titles(body.title)
+        return {"titles": titles}
 
     @app.post(API + "/youtube/downloads", response_model=schemas.TaskCreated, status_code=202)
     def youtube_download(body: schemas.YouTubeDownloadInput):
-        url = youtube_video_url(body.url)
+        return link_download(body, "youtube")
+
+    @app.post(API + "/telegram/downloads", response_model=schemas.TaskCreated, status_code=202)
+    def telegram_download(body: schemas.TelegramDownloadInput):
+        return link_download(body, "telegram")
+
+    def link_download(body, source):
+        telegram = source == "telegram"
+        url = (telegram_video_url if telegram else youtube_video_url)(body.url)
         if not url:
-            error("请先在 YouTube 打开一条视频，再下载或发布")
+            error("请输入 Telegram 公开频道的消息链接（https://t.me/频道名/消息编号）" if telegram else "请输入有效的单条 YouTube 视频链接")
+        if telegram and body.subtitles:
+            error("Telegram 链接不支持下载字幕，请关闭字幕选项")
         if body.account_ids and not body.title.strip():
             error("请填写发布标题")
         with mutation_lock:
@@ -618,23 +701,48 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 jobs.append({"account_id": account_id, "account_name": selected["userName"],
                     "platform": selected["type"], "title": item.title, "tags": item.tags,
                     "description": item.description if PLATFORMS[selected["type"]]["description"] else ""})
-            payload = {"url": url, "subtitles": body.subtitles, "publish_jobs": jobs}
+            payload = {"url": url, "subtitles": body.subtitles, "publish_jobs": jobs,
+                "preprocess": body.preprocess, "audio_edit": body.audio_edit.model_dump() if body.audio_edit else None}
+            if telegram:
+                payload["source"] = "telegram"
+            if body.preprocess:
+                payload["processing_config"] = services().normalize_video_processing_config(
+                    body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
+                )
+            AudioLibrary(home, store).validate_edit(payload.get("audio_edit"))
             fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-            return {"id": store.create_youtube_download(body.request_key, fingerprint, payload)}
+            return {"id": store.create_link_download(body.request_key, fingerprint, payload)}
 
     @app.post(API + "/processing", response_model=schemas.TaskCreated, status_code=202)
     def process(body: schemas.ProcessingInput):
         with mutation_lock:
             row, path = material_path(body.material_id)
+            if not body.preprocess and not body.audio_edit:
+                error("请启用画面处理或选择背景音乐")
             return queue(
                 "processing",
                 row["filename"],
                 {
                     "material_id": row["id"],
-                    "config": services().get_video_processing_settings(),
+                    "config": services().normalize_video_processing_config(body.processing_config or services().get_video_processing_settings()) if body.preprocess else None,
+                    "audio_edit": AudioLibrary(home, store).validate_edit(body.audio_edit.model_dump() if body.audio_edit else None),
                 },
                 material_id=row["id"],
             )
+
+    register_audio_routes(app, home, store, mutation_lock, services, material_path, queue)
+
+    def present_task(task):
+        # Enrich older failures on read so existing history shows the real cause.
+        if task["kind"] == "download" and task["status"] == "failed" and (
+            task["result"].get("errorCode") or task["phase"] == "下载失败"
+        ):
+            from myUtils.youtube_downloader import diagnose_download_error
+            diagnose = diagnose_telegram_error if task["payload"].get("source") == "telegram" else diagnose_download_error
+            failure = diagnose(Exception(task.get("detail") or task["result"].get("errorDetail") or task.get("error") or "下载失败"))
+            task = {**task, "error": failure["message"], "detail": failure["detail"],
+                    "phase": failure["stage"] + "失败", "result": {**task["result"], "failure": failure}}
+        return task
 
     @app.get(API + "/tasks", response_model=list[schemas.Task])
     def tasks(
@@ -642,11 +750,11 @@ def create_app(home: Path | None = None, *, start_workers=True):
         parent_id: str | None = None,
         limit: int = Query(200, ge=1, le=10000),
     ):
-        return store.list(kind, parent_id, limit)
+        return [present_task(task) for task in store.list(kind, parent_id, limit)]
 
     @app.get(API + "/tasks/{task_id}", response_model=schemas.Task)
     def get_task(task_id: str):
-        return store.get(task_id)
+        return present_task(store.get(task_id))
 
     @app.get(API + "/tasks/{task_id}/logs", response_model=list[schemas.TaskEvent])
     def logs(task_id: str, after: int = Query(0, ge=0)):

@@ -58,9 +58,20 @@ def is_valid_proxy_url(proxy: str) -> bool:
     return bool(parsed.hostname and parsed.port)
 
 
-def classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
+def _classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
     detail = str(error).strip() or error.__class__.__name__
     lowered = detail.lower()
+
+    if re.search(r"(?:download|fetch)(?: video)? subtitles?|subtitles? (?:download|request)", lowered):
+        if "429" in lowered or "too many requests" in lowered:
+            return "subtitle_rate_limited", "YouTube 字幕下载被限流（HTTP 429），任务已停止", detail
+        return "subtitle_download_failed", "YouTube 字幕下载失败，任务已停止", detail
+    if "429" in lowered or "too many requests" in lowered:
+        return "rate_limited", "YouTube 请求被限流（HTTP 429）", detail
+    if "403" in lowered or "forbidden" in lowered:
+        return "download_forbidden", "YouTube 拒绝了下载请求（HTTP 403）", detail
+    if "certificate verify failed" in lowered or "ssl" in lowered and "certificate" in lowered:
+        return "tls_error", "HTTPS 证书校验失败", detail
 
     if "cookie" in lowered and ("does not look like a netscape format cookies file" in lowered or "invalid cookie" in lowered):
         return "youtube_cookie_invalid", "YouTube cookie file is invalid", detail
@@ -88,6 +99,8 @@ def classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
         return "video_unavailable", "Video is unavailable or has been removed", detail
     if "sign in to confirm your age" in lowered or "age-restricted" in lowered:
         return "age_restricted", "Video is age restricted", detail
+    if "sign in" in lowered or "login required" in lowered or "not a bot" in lowered:
+        return "youtube_login_required", "YouTube 要求登录或验证当前会话", detail
     if "country" in lowered or "region" in lowered or "geo" in lowered:
         return "region_restricted", "Video is region restricted", detail
     if "copyright" in lowered:
@@ -103,6 +116,69 @@ def classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
     if "metadata" in lowered or "extractor" in lowered:
         return "metadata_extract_failed", "Metadata extraction failed", detail
     return "download_failed", "Video download failed", detail
+
+
+def classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
+    detail = str(error).strip() or error.__class__.__name__
+    detail = re.sub(r"(?im)\b(cookie|authorization)\s*[=:][^\r\n]*", r"\1=[已隐藏]", detail)
+    detail = re.sub(r"(?i)(cookie|authorization|token|password)([=:]\s*)[^\s&]+", r"\1\2[已隐藏]", detail)
+    detail = re.sub(r"(?i)(https?://)[^/@\s]+:[^/@\s]+@", r"\1[已隐藏]@", detail)
+    code, message, _ = _classify_ytdlp_error(Exception(detail))
+    messages = {
+        "youtube_cookie_invalid": "YouTube 登录凭据格式无效",
+        "youtube_cookie_missing": "YouTube 登录凭据文件不存在",
+        "youtube_cookie_expired": "YouTube 登录凭据可能已过期或失效",
+        "proxy_invalid": "下载代理地址格式无效",
+        "proxy_auth_failed": "下载代理认证失败",
+        "proxy_connect_failed": "无法连接下载代理",
+        "invalid_url": "视频链接无效或不受支持",
+        "playlist_not_supported": "暂不支持下载播放列表，请使用单条视频链接",
+        "video_unavailable": "视频不可访问，可能已删除、设为私密或受权限限制",
+        "age_restricted": "视频有年龄限制，当前会话无法访问",
+        "region_restricted": "视频受到地区访问限制",
+        "copyright_restricted": "视频受到版权访问限制",
+        "network_timeout": "下载请求超时",
+        "network_error": "下载网络请求失败",
+        "format_unavailable": "没有可用的音视频格式",
+        "file_write_failed": "本地文件写入失败",
+        "metadata_extract_failed": "读取视频信息失败",
+        "download_failed": "视频下载失败",
+    }
+    return code, messages.get(code, message), detail
+
+
+def diagnose_download_error(error: Exception) -> dict:
+    code, message, detail = classify_ytdlp_error(error)
+    lower = detail.lower()
+    http = re.search(r"(?i)(?:HTTP(?:\s+Error)?[ :]+|status(?:\s+code)?[ :]+)([45]\d{2})\b", detail)
+    language = re.search(r"(?i)subtitles?\s+for\s+['\"]([^'\"]+)['\"]", detail)
+    stage = ("下载字幕" if code.startswith("subtitle_") else "连接下载代理" if code.startswith("proxy_")
+             else "读取视频信息" if "webpage" in lower or "metadata" in lower
+             else "音视频合并" if "merge" in lower or "ffmpeg" in lower else "下载视频")
+    suggestions = {
+        "subtitle_rate_limited": ["稍后再试，避免连续重试字幕请求。", "如暂时不需要字幕，可在新建发布或下载时取消“下载可用字幕”后重新提交。"],
+        "subtitle_download_failed": ["查看下方原始错误中的语言和状态码。", "确认字幕可访问；可稍后重试，或取消下载字幕后重新提交。"],
+        "rate_limited": ["稍后再试，减少同一出口的并发下载和连续重试。", "检查下载代理是否被多个任务共用。"],
+        "download_forbidden": ["确认视频在浏览器中可访问，并重新导入 YouTube 登录凭据。", "检查下载代理的访问情况后重新提交，获取新的下载地址。"],
+        "youtube_login_required": ["在日常浏览器中确认可以访问该视频，再从设置重新导入 YouTube 登录凭据。"],
+        "tls_error": ["检查系统时间、代理的 HTTPS 连接与证书配置后重试。"],
+    }
+    if code.startswith("proxy_"):
+        advice = ["在设置中检查 YouTube 代理地址、端口和认证配置。", "确认代理服务正在运行，并能连接 YouTube 后重试。"]
+    elif code.startswith("youtube_cookie_"):
+        advice = ["在同一浏览器资料中登录 YouTube，并从设置重新导入登录凭据。"]
+    elif code in {"network_error", "network_timeout"}:
+        advice = ["检查网络和 YouTube 下载代理是否可用。", "根据原始错误中的 HTTP 状态或连接信息处理，稍后重试。"]
+    elif code == "file_write_failed":
+        advice = ["检查视频保存目录的写入权限和剩余磁盘空间。"]
+    elif code in {"video_unavailable", "region_restricted", "copyright_restricted", "age_restricted"}:
+        advice = ["在已登录的浏览器中确认该视频对当前账号和地区可访问。"]
+    else:
+        advice = suggestions.get(code, ["查看原始错误详情，检查视频链接、下载代理和媒体工具后再重试。"])
+    return {"code": code, "message": message, "stage": stage,
+            "httpStatus": int(http.group(1)) if http else None,
+            "subtitleLanguage": language.group(1) if language else None,
+            "suggestions": advice, "detail": detail}
 
 
 def build_ytdlp_options(proxy: str | None = None, cookiefile: str | None = None, **kwargs) -> dict:
@@ -208,7 +284,9 @@ def download_video(
     progress_callback=None,
     proxy: str | None = None,
     cookiefile: str | None = None,
-    download_subtitles: bool = True,
+    download_subtitles: bool = False,
+    *,
+    format_selector: str | None = None,
 ) -> tuple[Path, Path | None]:
     output_dir.mkdir(parents=True, exist_ok=True)
     template = str(output_dir / f"{filename_stem}.%(ext)s")
@@ -276,7 +354,7 @@ def download_video(
                 }
             )
 
-        ytdlp_logger.info("开始下载 YouTube 视频: %s", url)
+        ytdlp_logger.info("开始下载视频: %s", url)
         ytdlp_logger.info("yt-dlp 配置参数: %s", options)
         ytdlp_logger.info("输出目录: %s", output_dir)
         ytdlp_logger.info("文件名模板: %s", template)
@@ -285,7 +363,7 @@ def download_video(
             return ydl.extract_info(url, download=True)
 
     try:
-        result = run_download(PRIMARY_FORMAT)
+        result = run_download(format_selector or PRIMARY_FORMAT)
     except DownloadError as exc:
         error_text = str(exc).lower()
         if "empty" not in error_text and "merge" not in error_text:

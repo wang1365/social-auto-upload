@@ -19,9 +19,18 @@ export const router = createRouter({
       component: () => import("./pages/Materials.vue"),
     },
     {
+      path: "/processing",
+      name: "视频处理",
+      component: () => import("./pages/Processing.vue"),
+    },
+    {
+      path: "/music",
+      name: "音乐库",
+      component: () => import("./pages/Music.vue"),
+    },
+    {
       path: "/youtube",
-      name: "YouTube 浏览",
-      component: () => import("./pages/YouTube.vue"),
+      redirect: "/publish?source=youtube",
     },
     {
       path: "/downloads",

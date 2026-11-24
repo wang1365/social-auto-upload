@@ -12,7 +12,9 @@ import {
   titleOf,
 } from "../state";
 const selected = defineModel<Material[]>({ default: () => [] });
-defineProps<{ compact?: boolean }>();
+withDefaults(defineProps<{ compact?: boolean; selectable?: boolean }>(), {
+  selectable: true,
+});
 const items = ref<Material[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -90,6 +92,8 @@ defineExpose({ load });
           value="original" /><el-option
           label="YouTube"
           value="youtube" /><el-option
+          label="Telegram"
+          value="telegram" /><el-option
           label="处理后素材"
           value="processed" /></el-select
       ><span class="muted small filter-total">共 {{ total }} 条素材</span>
@@ -99,12 +103,16 @@ defineExpose({ load });
       v-loading="loading"
       :data="items"
       row-key="id"
-      :max-height="compact ? 370 : undefined"
+      height="100%"
       @select="select"
       @select-all="select"
       @row-dblclick="(row: Material) => (previewMaterial = row)"
     >
-      <el-table-column type="selection" width="46" />
+      <el-table-column
+        v-if="selectable !== false"
+        type="selection"
+        width="46"
+      />
       <el-table-column label="素材" min-width="240"
         ><template #default="{ row }"
           ><div class="material-cell">

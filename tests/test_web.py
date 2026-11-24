@@ -84,7 +84,7 @@ def test_migration_preserves_records_and_backup(tmp_path):
             conn.execute("SELECT userName FROM user_info WHERE id=17").fetchone()[0]
             == "已有账号"
         )
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
     with sqlite3.connect(backups[0]) as conn:
         assert conn.execute("SELECT id FROM user_info").fetchone()[0] == 17
 

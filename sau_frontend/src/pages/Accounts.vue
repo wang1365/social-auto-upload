@@ -135,7 +135,7 @@ async function importCookie(event: Event) {
   <div class="page-heading">
     <div>
       <div class="eyebrow">账号管理</div>
-      <h1>连接您的创作账号</h1>
+      <h1>账号管理</h1>
       <p>一次登录，随时选择账号发布。登录凭据仅保存在本机。</p>
     </div>
     <el-button type="primary" :icon="Plus" @click="dialog = true"
@@ -167,7 +167,7 @@ async function importCookie(event: Event) {
           :value="Number(id)"
       /></el-select>
     </div>
-    <el-table :data="visible" row-key="id"
+    <el-table :data="visible" row-key="id" height="100%"
       ><el-table-column label="账号名称" min-width="240"
         ><template #default="{ row }"
           ><div class="account-cell">
@@ -228,9 +228,25 @@ async function importCookie(event: Event) {
           ></template
         ></el-table-column
       ><template #empty
-        ><el-empty description="还没有账号，添加一个开始发布吧" :image-size="80"
-          ><el-button type="primary" @click="dialog = true"
+        ><el-empty
+          :description="
+            state.accounts.length
+              ? '没有符合筛选条件的账号'
+              : '还没有账号，添加一个开始发布吧'
+          "
+          :image-size="64"
+          ><el-button
+            v-if="!state.accounts.length"
+            type="primary"
+            @click="dialog = true"
             >添加第一个账号</el-button
+          ><el-button
+            v-else
+            @click="
+              query = '';
+              platform = 0;
+            "
+            >重置筛选</el-button
           ></el-empty
         ></template
       ></el-table

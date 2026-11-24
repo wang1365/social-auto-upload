@@ -21,6 +21,22 @@ const task = ref<Task | null>(null);
 const logs = ref<TaskEvent[]>([]);
 const subtitle = ref("");
 const detailsOpen = ref(false);
+interface DownloadFailure {
+  code: string;
+  message: string;
+  stage: string;
+  httpStatus?: number | null;
+  subtitleLanguage?: string | null;
+  suggestions: string[];
+  detail: string;
+}
+const failure = computed(
+  () => task.value?.result.failure as DownloadFailure | undefined,
+);
+const hasPublishJobs = computed(() => {
+  const jobs = task.value?.payload.publish_jobs;
+  return Array.isArray(jobs) && jobs.length > 0;
+});
 const account = computed(() =>
   state.accounts.find((a) => a.id === task.value?.account_id),
 );
@@ -150,11 +166,42 @@ async function cancel() {
       />
       <el-alert
         v-if="task.error"
-        :title="task.error"
+        :title="failure?.message || task.error"
         type="error"
         :closable="false"
         show-icon
       />
+      <section
+        v-if="failure"
+        class="download-failure"
+        aria-label="下载失败原因"
+      >
+        <dl class="detail-meta">
+          <dt>失败环节</dt>
+          <dd>{{ failure.stage }}</dd>
+          <template v-if="failure.httpStatus"
+            ><dt>HTTP 状态</dt>
+            <dd>{{ failure.httpStatus }}</dd></template
+          >
+          <template v-if="failure.subtitleLanguage"
+            ><dt>字幕语言</dt>
+            <dd>{{ failure.subtitleLanguage }}</dd></template
+          >
+          <dt>错误代码</dt>
+          <dd>{{ failure.code }}</dd>
+        </dl>
+        <strong>处理建议</strong>
+        <ol>
+          <li v-for="suggestion in failure.suggestions" :key="suggestion">
+            {{ suggestion }}
+          </li>
+        </ol>
+        <strong>原始错误详情</strong>
+        <pre class="technical-detail">{{ failure.detail }}</pre>
+        <p v-if="hasPublishJobs" class="muted small">
+          此下载失败，后续发布任务尚未创建。重新尝试会沿用本次字幕与发布配置；如需取消字幕，请返回新建发布重新提交。
+        </p>
+      </section>
       <dl class="detail-meta">
         <dt>创建时间</dt>
         <dd>{{ date(task.created_at) }}</dd>
@@ -185,6 +232,10 @@ async function cancel() {
         ><el-button
           v-if="task.result.materialId"
           @click="preview(Number(task.result.materialId))"
+          >查看视频</el-button
+        ><el-button
+          v-if="task.result.sourceMaterialId"
+          @click="preview(Number(task.result.sourceMaterialId))"
           >查看原视频</el-button
         ><el-button
           v-if="
@@ -205,6 +256,12 @@ async function cancel() {
           >查看字幕</el-button
         >
       </div>
+      <video
+        v-if="task.result.audioPreview"
+        :src="`/api/v2/audio-previews/${task.id}/video`"
+        controls
+        class="dialog-video"
+      />
       <div v-if="child" class="info-box">
         <span>后续视频处理</span
         ><button class="text-link" @click="drawerTask = child.id">
@@ -234,14 +291,38 @@ async function cancel() {
             /></div></el-collapse-item
       ></el-collapse>
       <button
-        v-if="task.detail"
+        v-if="task.detail && !failure"
         class="text-link muted small"
         @click="detailsOpen = !detailsOpen"
       >
         {{ detailsOpen ? "收起技术详情" : "展开技术详情" }}
       </button>
-      <pre v-if="detailsOpen" class="technical-detail">{{ task.detail }}</pre>
+      <pre v-if="detailsOpen && !failure" class="technical-detail">{{
+        task.detail
+      }}</pre>
     </div>
     <el-skeleton v-else :rows="6" animated />
   </el-drawer>
 </template>
+<style scoped>
+.download-failure {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #f4d7d7;
+  border-radius: 8px;
+  background: #fffafa;
+  font-size: 12px;
+}
+.download-failure .detail-meta {
+  margin: 0 0 12px;
+  gap: 8px;
+}
+.download-failure ol {
+  padding-left: 18px;
+  line-height: 1.7;
+}
+.download-failure .technical-detail {
+  margin-bottom: 0;
+  color: #5a4050;
+}
+</style>

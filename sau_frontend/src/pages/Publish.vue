@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import {
   Plus,
   VideoPlay,
@@ -8,12 +9,14 @@ import {
   Delete,
   Select,
   Edit,
+  Upload,
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import {
   api,
   media,
   post,
+  upload,
   type Batch,
   type Material,
   type PublishItem,
@@ -21,6 +24,7 @@ import {
 import {
   act,
   confirm,
+  drawerTask,
   platformLetters,
   platformNames,
   previewMaterial,
@@ -31,13 +35,118 @@ import {
 import { emptyDraft, fillItems, restoreDraft } from "../draft";
 import MaterialBrowser from "../components/MaterialBrowser.vue";
 import TaskTable from "../components/TaskTable.vue";
+import ProcessingOptions from "../components/ProcessingOptions.vue";
+import MusicEditor from "../components/MusicEditor.vue";
+import type { AudioEdit } from "../audio-edit";
+import { restoreYouTubeDraft, youtubeVideoUrl } from "../youtube-publish";
+import { telegramVideoUrl } from "../telegram-publish";
 
 const draft = ref(restoreDraft(localStorage.getItem("sau-publish-draft-v2")));
+const savedSource = localStorage.getItem("sau-publish-source-mode");
+const sourceMode = ref<"local" | "youtube" | "telegram">(
+  savedSource === "youtube" || savedSource === "telegram"
+    ? savedSource
+    : "local",
+);
+const youtubeDraft = ref(
+  restoreYouTubeDraft(localStorage.getItem("sau-youtube-publish-draft")),
+);
+const telegramDraft = ref(
+  restoreYouTubeDraft(localStorage.getItem("sau-telegram-publish-draft")),
+);
+telegramDraft.value.subtitles = false;
+const linkDraft = computed({
+  get: () =>
+    sourceMode.value === "telegram" ? telegramDraft.value : youtubeDraft.value,
+  set: (value) => {
+    if (sourceMode.value === "telegram") telegramDraft.value = value;
+    else youtubeDraft.value = value;
+  },
+});
+const linkName = computed(() =>
+  sourceMode.value === "telegram" ? "Telegram" : "YouTube",
+);
+const validLinkUrl = computed(() =>
+  (sourceMode.value === "telegram" ? telegramVideoUrl : youtubeVideoUrl)(
+    linkDraft.value.url,
+  ),
+);
+const titleBusy = ref("");
+const originalTitle = ref("");
+const translatedTitle = ref("");
+const recommendations = ref<string[]>([]);
+const recommendationsCollapsed = ref(false);
+const titleWarning = ref("");
+const processingDialog = ref(false);
+const processingConfig = ref<Record<string, any>>({});
+const savedProcessingConfig = ref<Record<string, any>>({});
+watch(
+  processingConfig,
+  (value) => {
+    localStorage.setItem(
+      "sau-youtube-processing-config",
+      JSON.stringify(value),
+    );
+  },
+  { deep: true },
+);
+const videoCount = computed(() =>
+  sourceMode.value !== "local"
+    ? Number(!!validLinkUrl.value)
+    : materials.value.length,
+);
+let titleGeneration = 0;
+for (const [value, key] of [
+  [youtubeDraft, "sau-youtube-publish-draft"],
+  [telegramDraft, "sau-telegram-publish-draft"],
+] as const) {
+  watch(
+    value,
+    (draft) =>
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...draft, subtitlePreferenceVersion: 1 }),
+      ),
+    { deep: true },
+  );
+}
+watch(
+  () => linkDraft.value.url,
+  () => {
+    titleGeneration++;
+    originalTitle.value = "";
+    translatedTitle.value = "";
+    recommendations.value = [];
+    titleWarning.value = "";
+  },
+);
 const materials = ref<Material[]>([]);
+const fileInput = ref<HTMLInputElement>();
+const importing = ref(false);
+const importPercent = ref(0);
 const picker = ref(false);
 const picked = ref<Material[]>([]);
 const current = ref<number | null>(null);
-const activeTab = ref("compose");
+watch([sourceMode, current], () => {
+  localStorage.setItem("sau-publish-source-mode", sourceMode.value);
+  previewFailed.value = false;
+  titleGeneration++;
+  recommendations.value = [];
+  titleWarning.value = "";
+  translatedTitle.value = "";
+});
+const route = useRoute();
+if (route.query.source === "youtube" || route.query.source === "telegram")
+  sourceMode.value = route.query.source;
+const router = useRouter();
+const activeTab = computed({
+  get: () => (route.query.tab === "history" ? "history" : "compose"),
+  set: (tab: string) => {
+    router.replace({
+      query: { ...route.query, tab: tab === "history" ? "history" : undefined },
+    });
+  },
+});
 const platform = ref(0);
 const busy = ref(false);
 const initializing = ref(true);
@@ -50,10 +159,14 @@ const fillTitle = ref(false),
   fillTags = ref(true);
 const previewFailed = ref(false);
 const currentMaterial = computed(() =>
-  materials.value.find((m) => m.id === current.value),
+  sourceMode.value === "local"
+    ? materials.value.find((m) => m.id === current.value)
+    : undefined,
 );
 const currentItem = computed(() =>
-  draft.value.items.find((m) => m.material_id === current.value),
+  sourceMode.value !== "local"
+    ? linkDraft.value
+    : draft.value.items.find((m) => m.material_id === current.value),
 );
 const accounts = computed(() =>
   state.accounts.filter((a) => !platform.value || a.type === platform.value),
@@ -61,17 +174,34 @@ const accounts = computed(() =>
 const selectedAccounts = computed(() =>
   state.accounts.filter((a) => draft.value.account_ids.includes(a.id)),
 );
+const allAvailableSelected = computed(() => {
+  const valid = accounts.value.filter((a) => a.status === 1);
+  return (
+    valid.length > 0 &&
+    valid.every((a) => draft.value.account_ids.includes(a.id))
+  );
+});
 const publishTasks = computed(() =>
-  state.tasks.filter((t) => t.kind === "publish"),
+  state.tasks.filter(
+    (t) =>
+      t.kind === "publish" ||
+      (["download", "processing"].includes(t.kind) &&
+        Array.isArray(t.payload.publish_jobs) &&
+        t.payload.publish_jobs.length > 0),
+  ),
 );
 const expected = computed(
-  () => draft.value.items.length * selectedAccounts.value.length,
+  () => videoCount.value * selectedAccounts.value.length,
 );
 const canSubmit = computed(
   () =>
     !initializing.value &&
+    !importing.value &&
     expected.value > 0 &&
-    draft.value.items.every((i) => i.title.trim()) &&
+    (sourceMode.value !== "local"
+      ? !!validLinkUrl.value && !!linkDraft.value.title.trim()
+      : draft.value.items.every((i) => i.title.trim())) &&
+    !titleBusy.value &&
     selectedAccounts.value.every((a) => a.status === 1),
 );
 const onlyTencent = computed(
@@ -114,6 +244,7 @@ onMounted(async () => {
       sessionStorage.getItem("sau-publish-selection") || "[]",
     ) as number[];
     sessionStorage.removeItem("sau-publish-selection");
+    if (fromLibrary.length) sourceMode.value = "local";
     const ids = [
       ...new Set([
         ...draft.value.items.map((i) => i.material_id),
@@ -137,8 +268,21 @@ onMounted(async () => {
     current.value = materials.value[0]?.id || null;
     const settings = await api<{
       publishTopicPresets: Record<string, string[]>;
+      videoProcessing: Record<string, any>;
     }>("/settings");
     templateOptions.value = settings.publishTopicPresets;
+    savedProcessingConfig.value = { ...settings.videoProcessing };
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("sau-youtube-processing-config") || "null",
+      );
+      processingConfig.value =
+        saved && typeof saved === "object" && !Array.isArray(saved)
+          ? { ...settings.videoProcessing, ...saved }
+          : { ...settings.videoProcessing };
+    } catch {
+      processingConfig.value = { ...settings.videoProcessing };
+    }
   });
   initializing.value = false;
 });
@@ -150,6 +294,32 @@ function makeItem(m: Material): PublishItem {
     description: m.video_description || "",
     tags: [],
   };
+}
+async function importVideos(files: File[]) {
+  if (!files.length || importing.value || initializing.value || busy.value)
+    return;
+  importing.value = true;
+  importPercent.value = 0;
+  try {
+    await act(async () => {
+      const rows = await upload(
+        files,
+        (value) => (importPercent.value = value),
+      );
+      for (const row of rows) {
+        if (!materials.value.some((m) => m.id === row.id))
+          materials.value.push(row);
+        if (!draft.value.items.some((item) => item.material_id === row.id))
+          draft.value.items.push(makeItem(row));
+      }
+      if (rows[0]) current.value = rows[0].id;
+      ElMessage.success(`已上传 ${rows.length} 条视频并加入本次发布`);
+      await refresh();
+    });
+  } finally {
+    importing.value = false;
+    if (fileInput.value) fileInput.value.value = "";
+  }
 }
 function openPicker() {
   picked.value = [...materials.value];
@@ -200,13 +370,56 @@ async function submit() {
   if (!canSubmit.value || busy.value) return;
   if (
     !(await confirm(
-      `即将将 ${draft.value.items.length} 条视频发布到 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认文案和账号无误。`,
+      sourceMode.value !== "local"
+        ? `下载这条 ${linkName.value} 视频${linkDraft.value.preprocess ? "并完成预处理后" : "后"}，发布到 ${selectedAccounts.value.length} 个账号。请确认标题和账号无误。`
+        : `即将将 ${draft.value.items.length} 条视频发布到 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认文案和账号无误。`,
       "确认立即发布",
     ))
   )
     return;
   busy.value = true;
   await act(async () => {
+    if (sourceMode.value !== "local") {
+      const body = {
+        ...linkDraft.value,
+        url: validLinkUrl.value,
+        subtitles:
+          sourceMode.value === "telegram" ? false : linkDraft.value.subtitles,
+        account_ids: draft.value.account_ids,
+        processing_config: linkDraft.value.preprocess
+          ? processingConfig.value
+          : undefined,
+      };
+      const content = JSON.stringify(body);
+      let requestKey = crypto.randomUUID();
+      try {
+        const previous = JSON.parse(
+          localStorage.getItem("sau-youtube-submission") || "null",
+        );
+        if (previous?.content === content && typeof previous.key === "string")
+          requestKey = previous.key;
+      } catch {
+        /* A damaged cache starts a fresh submission. */
+      }
+      localStorage.setItem(
+        "sau-youtube-submission",
+        JSON.stringify({ key: requestKey, content }),
+      );
+      const result = await post<{ id: string }>(
+        `/${sourceMode.value}/downloads`,
+        {
+          ...body,
+          request_key: requestKey,
+        },
+      );
+      localStorage.removeItem("sau-youtube-submission");
+      ElMessage.success("已提交，下载完成后按所选流程自动发布");
+      linkDraft.value = restoreYouTubeDraft(null);
+      drawerTask.value = result.id;
+      activeTab.value = "history";
+      await refresh();
+      return;
+    }
     const batch = await post<Batch>("/publish-batches", draft.value);
     ElMessage.success(`已提交 ${batch.tasks.length} 条发布任务`);
     draft.value = emptyDraft();
@@ -217,6 +430,61 @@ async function submit() {
     await refresh();
   });
   busy.value = false;
+}
+
+async function fetchYoutubeTitle() {
+  if (!validLinkUrl.value || titleBusy.value) return;
+  const generation = ++titleGeneration;
+  const existingTitle = linkDraft.value.title;
+  titleBusy.value = "fetch";
+  titleWarning.value = "";
+  await act(async () => {
+    const result = await post<{
+      original: string;
+      translated: string;
+      recommendations: string[];
+      warning: string;
+    }>(`/${sourceMode.value}/title-preview`, { url: validLinkUrl.value });
+    if (generation !== titleGeneration) return;
+    originalTitle.value = result.original;
+    translatedTitle.value = result.translated;
+    recommendations.value = result.recommendations;
+    recommendationsCollapsed.value = false;
+    titleWarning.value = result.warning;
+    if (linkDraft.value.title === existingTitle && !existingTitle.trim())
+      linkDraft.value.title = (result.translated || result.original).slice(
+        0,
+        200,
+      );
+    ElMessage.success("已抓取标题，可选择译文或推荐标题");
+  });
+  titleBusy.value = "";
+}
+
+async function assistTitle(action: "translate" | "recommend") {
+  const item = currentItem.value;
+  if (!item?.title.trim() || titleBusy.value) return;
+  const generation = ++titleGeneration;
+  const previous = item.title;
+  titleBusy.value = action;
+  titleWarning.value = "";
+  await act(async () => {
+    const result = await post<{ titles: string[] }>("/titles/assist", {
+      title: previous,
+      action,
+    });
+    if (generation !== titleGeneration || currentItem.value !== item) return;
+    if (action === "recommend") recommendations.value = result.titles;
+    else {
+      translatedTitle.value = result.titles[0] || "";
+      recommendations.value = [
+        translatedTitle.value,
+        ...recommendations.value,
+      ].filter(Boolean);
+    }
+    recommendationsCollapsed.value = false;
+  });
+  titleBusy.value = "";
 }
 </script>
 
@@ -250,30 +518,165 @@ async function submit() {
     <TaskTable :tasks="publishTasks" />
   </section>
   <div v-else class="publish-layout">
-    <div class="publish-editor" :inert="busy">
-      <section class="panel compose-panel">
+    <div
+      class="publish-editor"
+      :class="{ 'youtube-source': sourceMode !== 'local' }"
+      :inert="busy"
+    >
+      <section class="panel compose-panel material-panel">
         <div class="section-heading">
           <div>
             <span class="step-number">1</span>
-            <h2>选择素材</h2>
+            <h2>内容来源</h2>
             <span class="muted small">{{
               materials.length
                 ? `已选 ${materials.length} 条视频`
                 : "选择需要发布的视频"
             }}</span>
           </div>
-          <el-button size="small" :icon="Plus" @click="openPicker"
-            >选择素材</el-button
+          <div v-if="sourceMode === 'local'" class="publish-source-actions">
+            <el-button
+              size="small"
+              type="primary"
+              :icon="Upload"
+              :loading="importing"
+              :disabled="initializing"
+              @click="fileInput?.click()"
+              >上传本地视频</el-button
+            >
+            <el-button
+              size="small"
+              :icon="Plus"
+              :disabled="importing || initializing"
+              @click="openPicker"
+              >选择素材</el-button
+            >
+          </div>
+        </div>
+        <input
+          ref="fileInput"
+          type="file"
+          multiple
+          accept=".mp4,.mov,.mkv,.avi,.m4v,.webm,.flv,.wmv"
+          aria-label="上传本地视频文件"
+          hidden
+          :disabled="importing || initializing"
+          @change="
+            importVideos(
+              Array.from(($event.target as HTMLInputElement).files || []),
+            )
+          "
+        />
+        <div class="source-switch" aria-label="选择内容来源">
+          <button
+            :class="{ active: sourceMode === 'local' }"
+            :aria-pressed="sourceMode === 'local'"
+            :disabled="importing"
+            @click="sourceMode = 'local'"
+          >
+            本地素材
+          </button>
+          <button
+            :class="{ active: sourceMode === 'youtube' }"
+            :aria-pressed="sourceMode === 'youtube'"
+            :disabled="importing"
+            @click="sourceMode = 'youtube'"
+          >
+            YouTube 链接
+          </button>
+          <button
+            :class="{ active: sourceMode === 'telegram' }"
+            :aria-pressed="sourceMode === 'telegram'"
+            :disabled="importing"
+            @click="sourceMode = 'telegram'"
+          >
+            Telegram 链接
+          </button>
+        </div>
+        <div
+          v-if="importing"
+          class="publish-import-progress"
+          role="status"
+          aria-live="polite"
+        >
+          <el-progress
+            :percentage="importPercent"
+            :format="
+              (value: number) => (value === 100 ? '正在整理视频…' : value + '%')
+            "
+          />
+          <span class="muted small"
+            >正在上传
+            {{ fileInput?.files?.length || "" }}
+            条视频，完成后自动加入本次发布。</span
           >
         </div>
-        <div v-if="!materials.length" class="compose-empty" @click="openPicker">
+        <div v-if="sourceMode !== 'local'" class="youtube-source-form">
+          <p v-if="sourceMode === 'telegram'" class="muted small">
+            支持公开频道中可在网页播放的视频，下载指定消息的视频。私有频道、邀请链接及仅限客户端播放的内容暂不支持。
+          </p>
+          <el-input
+            id="youtube-publish-url"
+            :aria-label="`${linkName} 视频链接`"
+            v-model="linkDraft.url"
+            :placeholder="
+              sourceMode === 'telegram'
+                ? 'https://t.me/频道名/消息编号'
+                : '粘贴 YouTube 视频或 Shorts 链接'
+            "
+          />
+          <span v-if="linkDraft.url && !validLinkUrl" class="danger-text small"
+            >请输入{{ linkName }}的{{
+              sourceMode === "telegram" ? "公开频道消息" : "单条视频"
+            }}链接</span
+          >
+          <el-button
+            type="primary"
+            plain
+            :loading="titleBusy === 'fetch'"
+            :disabled="!validLinkUrl || !!titleBusy"
+            @click="fetchYoutubeTitle"
+            >抓取并优化标题</el-button
+          >
+          <div class="source-options">
+            <el-checkbox v-model="linkDraft.preprocess"
+              >发布前预处理</el-checkbox
+            >
+            <el-checkbox
+              v-if="sourceMode === 'youtube'"
+              v-model="linkDraft.subtitles"
+              >下载可用字幕</el-checkbox
+            >
+          </div>
+          <p class="muted small">
+            {{
+              linkDraft.preprocess
+                ? "下载 → 按本次参数预处理 → 发布"
+                : linkDraft.audio_edit
+                  ? "下载 → 添加背景音乐后发布"
+                  : "下载 → 直接发布原视频"
+            }}
+          </p>
+          <el-button
+            v-if="linkDraft.preprocess"
+            size="small"
+            @click="processingDialog = true"
+            >配置本次预处理参数</el-button
+          >
+        </div>
+        <button
+          v-else-if="!materials.length"
+          class="compose-empty"
+          :disabled="importing || initializing"
+          @click="openPicker"
+        >
           <el-icon><VideoPlay /></el-icon>
-          <div>
+          <span>
             <strong>从素材库选择视频</strong
             ><span>支持一次选择多条视频，逐条编辑发布文案</span>
-          </div>
+          </span>
           <el-icon><ArrowRight /></el-icon>
-        </div>
+        </button>
         <div v-else class="selected-materials">
           <div
             v-for="(m, index) in materials"
@@ -281,6 +684,11 @@ async function submit() {
             class="selected-material"
             :class="{ active: current === m.id }"
             @click="current = m.id"
+            @keydown.enter.self="current = m.id"
+            @keydown.space.prevent.self="current = m.id"
+            tabindex="0"
+            role="button"
+            :aria-pressed="current === m.id"
           >
             <span class="material-index">{{
               String(index + 1).padStart(2, "0")
@@ -310,7 +718,7 @@ async function submit() {
           </div>
         </div>
       </section>
-      <section class="panel compose-panel">
+      <section class="panel compose-panel accounts-panel">
         <div class="section-heading">
           <div>
             <span class="step-number">2</span>
@@ -325,7 +733,7 @@ async function submit() {
             text
             type="primary"
             @click="selectAccounts"
-            >全选可用账号</el-button
+            >{{ allAvailableSelected ? "取消全选" : "全选可用账号" }}</el-button
           >
         </div>
         <div class="platform-filters">
@@ -386,25 +794,113 @@ async function submit() {
           所选账号有登录失效项，请取消选择或到账号管理重新登录。
         </div>
       </section>
-      <section class="panel compose-panel">
+      <section class="panel compose-panel copy-panel">
         <div class="section-heading">
           <div>
             <span class="step-number">3</span>
             <h2>编辑文案</h2>
             <span v-if="materials.length > 1" class="muted small"
-              >点击上方素材切换编辑</span
+              >选择素材可切换编辑</span
             >
           </div>
           <el-button
             size="small"
             :icon="Edit"
-            :disabled="!materials.length"
+            :disabled="sourceMode !== 'local' || !materials.length"
             @click="bulkDialog = true"
             >批量填充</el-button
           >
         </div>
-        <el-form v-if="currentItem" label-position="top" class="copy-form"
-          ><el-form-item label="发布标题" required
+        <el-form v-if="currentItem" label-position="top" class="copy-form">
+          <MusicEditor
+            v-model="currentItem.audio_edit"
+            :material-id="currentMaterial?.id"
+            :preprocess="sourceMode !== 'local' && linkDraft.preprocess"
+            :processing-config="processingConfig"
+            :show-batch="sourceMode === 'local' && materials.length > 1"
+            @apply-all="
+              (value: AudioEdit | null) => {
+                draft.items = draft.items.map((item) => ({
+                  ...item,
+                  audio_edit: value ? { ...value } : null,
+                }));
+              }
+            " />
+          <div class="title-tools">
+            <span class="muted small">标题助手</span>
+            <el-button
+              size="small"
+              :loading="titleBusy === 'translate'"
+              :disabled="!currentItem.title.trim() || !!titleBusy"
+              @click="assistTitle('translate')"
+              >翻译为中文</el-button
+            >
+            <el-button
+              size="small"
+              :loading="titleBusy === 'recommend'"
+              :disabled="!currentItem.title.trim() || !!titleBusy"
+              @click="assistTitle('recommend')"
+              >AI 推荐标题</el-button
+            >
+          </div>
+          <details
+            v-if="sourceMode !== 'local' && originalTitle"
+            class="original-title"
+          >
+            <summary class="muted small" :title="originalTitle">
+              原标题 · {{ originalTitle }}
+            </summary>
+            <p>{{ originalTitle }}</p>
+            <el-button
+              size="small"
+              text
+              type="primary"
+              @click="currentItem.title = originalTitle.slice(0, 200)"
+              >使用原标题</el-button
+            >
+            <el-button
+              v-if="translatedTitle"
+              size="small"
+              text
+              type="primary"
+              @click="currentItem.title = translatedTitle.slice(0, 200)"
+              >使用中文译文</el-button
+            >
+          </details>
+          <div v-if="recommendations.length" class="title-recommendations">
+            <div class="recommendation-heading">
+              <span class="muted small">{{
+                recommendationsCollapsed
+                  ? "已采用标题，可展开重新选择"
+                  : "点击采用推荐标题"
+              }}</span>
+              <button
+                type="button"
+                class="text-link small"
+                @click="recommendationsCollapsed = !recommendationsCollapsed"
+              >
+                {{ recommendationsCollapsed ? "展开" : "收起" }}
+              </button>
+            </div>
+            <template v-if="!recommendationsCollapsed"
+              ><button
+                v-for="(suggestion, index) in recommendations"
+                :key="suggestion"
+                type="button"
+                @click="
+                  currentItem.title = suggestion;
+                  recommendationsCollapsed = true;
+                "
+              >
+                <span>{{ index + 1 }}</span>{{ suggestion }}
+              </button></template
+            >
+          </div>
+          <div v-if="titleWarning" class="title-warning small">
+            {{ titleWarning }}
+            <router-link to="/settings">模型设置</router-link>
+          </div>
+          <el-form-item label="发布标题" required
             ><el-input
               v-model="currentItem.title"
               maxlength="200"
@@ -462,9 +958,11 @@ async function submit() {
         <div class="section-heading">
           <h2>视频预览</h2>
           <span class="muted small">{{
-            materials.length
-              ? `${materials.findIndex((m) => m.id === current) + 1} / ${materials.length}`
-              : "未选择"
+            sourceMode !== "local"
+              ? "链接视频"
+              : materials.length
+                ? `${materials.findIndex((m) => m.id === current) + 1} / ${materials.length}`
+                : "未选择"
           }}</span>
         </div>
         <div class="preview-stage">
@@ -477,7 +975,12 @@ async function submit() {
             @error="previewFailed = true"
           />
           <div v-else class="preview-placeholder">
-            <el-icon><VideoPlay /></el-icon><span>选中视频后在此预览</span>
+            <el-icon><VideoPlay /></el-icon
+            ><span>{{
+              sourceMode !== "local"
+                ? "下载完成后可在素材库预览"
+                : "选中视频后在此预览"
+            }}</span>
           </div>
         </div>
         <div v-if="previewFailed" class="preview-fallback">
@@ -502,9 +1005,31 @@ async function submit() {
         <h2>发布摘要</h2>
         <dl>
           <dt>发布方式</dt>
-          <dd>立即发布</dd>
-          <dt>视频素材</dt>
-          <dd>{{ materials.length }} 条</dd>
+          <dd>
+            {{ sourceMode !== "local" ? "下载后自动发布" : "立即发布" }}
+          </dd>
+          <dt>视频来源</dt>
+          <dd>
+            {{
+              sourceMode !== "local"
+                ? `${linkName} 链接`
+                : `本地 ${materials.length} 条`
+            }}
+          </dd>
+          <dt v-if="sourceMode !== 'local'">预处理</dt>
+          <dd v-if="sourceMode !== 'local'">
+            {{ linkDraft.preprocess ? "已开启" : "已跳过" }}
+          </dd>
+          <dt>背景音乐</dt>
+          <dd>
+            {{
+              currentItem?.audio_edit
+                ? currentItem.audio_edit.mode === "mix"
+                  ? "混合原声"
+                  : "替换原声"
+                : "未添加"
+            }}
+          </dd>
           <dt>目标账号</dt>
           <dd>{{ selectedAccounts.length }} 个</dd>
           <dt>预计发布</dt>
@@ -513,7 +1038,15 @@ async function submit() {
           </dd>
         </dl>
         <div class="summary-note">
-          每条视频会分别发布到所有选中账号，结果可在发布记录中查看。
+          {{
+            sourceMode !== "local"
+              ? linkDraft.preprocess
+                ? "下载与预处理成功后自动发布到所选账号，进度可在发布记录中查看。"
+                : linkDraft.audio_edit
+                  ? "下载并完成配乐后发布，原视频保留。"
+                  : "下载成功后直接发布原视频，进度可在发布记录中查看。"
+              : "配乐素材加工完成后发布，多账号共用成品；进度可在发布记录中查看。"
+          }}
         </div>
       </section>
     </aside>
@@ -521,21 +1054,27 @@ async function submit() {
       <div>
         <strong>{{ expected }} 条发布任务</strong
         ><span class="muted small"
-          >{{ materials.length }} 条视频 ·
-          {{ selectedAccounts.length }} 个账号</span
+          >{{ videoCount }} 条视频 · {{ selectedAccounts.length }} 个账号</span
         >
       </div>
       <div>
         <el-button
           text
-          :disabled="!materials.length"
+          :disabled="
+            importing ||
+            (sourceMode === 'local' ? !materials.length : !linkDraft.url)
+          "
           @click="
             confirm('清空尚未提交的素材、文案和账号选择？', '清空草稿').then(
               (ok) => {
                 if (ok) {
-                  draft = emptyDraft();
-                  materials = [];
-                  current = null;
+                  if (sourceMode !== 'local')
+                    linkDraft = restoreYouTubeDraft(null);
+                  else {
+                    draft = emptyDraft();
+                    materials = [];
+                    current = null;
+                  }
                 }
               },
             )
@@ -548,11 +1087,26 @@ async function submit() {
           :disabled="!canSubmit"
           :loading="busy"
           @click="submit"
-          >开始发布</el-button
+          >{{ sourceMode !== "local" ? "下载并发布" : "开始发布" }}</el-button
         >
       </div>
     </div>
   </div>
+  <el-dialog
+    v-model="processingDialog"
+    title="本次预处理参数"
+    width="min(680px, 94vw)"
+  >
+    <ProcessingOptions v-model="processingConfig" />
+    <template #footer>
+      <el-button @click="processingConfig = { ...savedProcessingConfig }"
+        >恢复全局参数</el-button
+      >
+      <el-button type="primary" @click="processingDialog = false"
+        >完成配置</el-button
+      >
+    </template>
+  </el-dialog>
   <el-dialog
     v-model="picker"
     title="选择视频素材"
@@ -599,3 +1153,21 @@ async function submit() {
     ></el-dialog
   >
 </template>
+
+<style scoped>
+.material-panel > .section-heading {
+  flex-wrap: wrap;
+}
+.publish-source-actions {
+  margin-left: auto;
+}
+.publish-source-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.publish-import-progress {
+  padding: 8px 12px;
+}
+.publish-import-progress .el-progress {
+  margin-bottom: 6px;
+}
+</style>

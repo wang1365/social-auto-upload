@@ -47,6 +47,7 @@ export const kindLabels: Record<string, string> = {
   login: "账号登录",
   check: "状态检查",
   preview: "视频预览",
+  audio_import: "音乐导入",
 };
 export const isActive = (task: Task) =>
   ["queued", "running"].includes(task.status);
@@ -82,7 +83,9 @@ export const sourceOf = (material: Material) =>
     ? "处理后素材"
     : material.source_type === "youtube"
       ? "YouTube"
-      : "本地导入";
+      : material.source_type === "telegram"
+        ? "Telegram"
+        : "本地导入";
 
 export async function act<T>(action: () => Promise<T>): Promise<T | undefined> {
   try {
