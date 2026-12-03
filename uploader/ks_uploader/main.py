@@ -5,13 +5,17 @@ from utils.network import launch_browser_direct
 
 import asyncio
 import inspect
+import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from patchright.async_api import Page
+from patchright.async_api import Locator, Page
 from patchright.async_api import Playwright
 from patchright.async_api import async_playwright
+from patchright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from conf import DEBUG_MODE, LOCAL_CHROME_HEADLESS, LOCAL_CHROME_PATH
 from uploader.base_video import BaseVideoUploader
@@ -33,6 +37,14 @@ KUAISHOU_MANAGE_URL_PATTERN = "**/article/manage/video?status=2&from=publish**"
 KUAISHOU_COOKIE_INVALID_SELECTOR = "div.names div.container div.name:text('机构服务')"
 KUAISHOU_PUBLISH_STRATEGY_IMMEDIATE = "immediate"
 KUAISHOU_PUBLISH_STRATEGY_SCHEDULED = "scheduled"
+KUAISHOU_IDENTITY_VERIFICATION_SELECTOR = (
+    '.identity-verification-wrapper:visible, '
+    'iframe[src*="passport.kuaishou.com/pc/identity/"]:visible'
+)
+KUAISHOU_DESCRIPTION_EDITORS = (
+    'textarea:not([readonly]):not([disabled]):visible, '
+    '[contenteditable="true"]:visible, [contenteditable="plaintext-only"]:visible'
+)
 
 
 def _msg(emoji: str, text: str) -> str:
@@ -327,26 +339,191 @@ class KSBaseUploader(BaseVideoUploader):
         await page.keyboard.press("Enter")
         await asyncio.sleep(1)
 
-    async def close_guide_overlay(self, page: Page) -> bool:
-        joyride_tooltip = page.locator('div[id^="react-joyride-step"] div[role="alertdialog"]')
+    async def wait_for_identity_verification(self, page: Page, *, timeout: float = 600) -> bool:
+        """Leave platform identity checks to the user in the visible browser."""
+        challenge = page.locator(KUAISHOU_IDENTITY_VERIFICATION_SELECTOR)
+        if not await challenge.count():
+            return False
 
-        # 判断是否显示
-        if await joyride_tooltip.count() > 0 and await joyride_tooltip.first.is_visible():
-            print("检测到 Joyride 引导遮罩，正在关闭...")
+        self.identity_verification_required = True
+        if self.headless:
+            raise RuntimeError("快手要求扫码或人脸身份验证，当前为无头模式，请使用可见浏览器重试并手动完成验证")
+        message = "快手要求扫码或人脸身份验证，请在弹出的快手浏览器中手动完成，最多等待 10 分钟"
+        kuaishou_logger.warning(message)
+        report = getattr(self, "on_upload_progress", None)
+        if report:
+            report(message)
+        await page.bring_to_front()
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            if page.is_closed():
+                raise RuntimeError("快手浏览器已关闭，身份验证未完成")
+            if not await challenge.count():
+                self.identity_verification_required = False
+                message = "快手身份验证窗口已关闭，继续当前发布流程"
+                kuaishou_logger.info(message)
+                if report:
+                    report(message)
+                return True
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise RuntimeError("快手身份验证等待超时，尚未收到平台发布确认。请在快手创作者平台完成身份验证后重试；若已提交发布，请先核实结果")
+            try:
+                await challenge.first.wait_for(state="hidden", timeout=min(1000, remaining * 1000))
+            except PlaywrightTimeoutError:
+                pass
 
-            # 点击关闭按钮（X），使用多个可靠特征
-            close_button = page.locator('div[role="alertdialog"]').locator(
-                '[aria-label="Skip"], [data-action="skip"], button[title="Skip"]'
-            )
+    async def description_editor(self, page: Page) -> Locator | None:
+        """Prefer description semantics, then an unambiguous editable field."""
+        description_name = re.compile(r"描述|文案|介绍|正文|说点什么|分享.*(?:故事|新鲜事)")
+        editors = page.locator(KUAISHOU_DESCRIPTION_EDITORS)
+        named = page.get_by_role("textbox", name=description_name).or_(
+            page.get_by_placeholder(description_name)
+        ).or_(page.locator(
+            '[contenteditable][data-placeholder*="描述"], '
+            '[contenteditable][data-placeholder*="文案"], '
+            '[contenteditable][data-placeholder*="介绍"]'
+        ))
+        # Labels can be nested or include a required marker. Resolve their actual
+        # editable descendants rather than clicking an assumed sibling wrapper.
+        labels = page.get_by_text(re.compile(r"^[\s*＊]*(?:作品|视频)?(?:描述|文案|介绍|正文)[\s:：*＊]*$"))
+        adjacent = labels.locator(
+            'xpath=following-sibling::*[1]/descendant-or-self::*'
+            '[self::textarea or @contenteditable="true" or @contenteditable="plaintext-only"]'
+        )
+        labeled = labels.locator("xpath=..").locator(KUAISHOU_DESCRIPTION_EDITORS)
+        for candidates in (named, adjacent, labeled, editors):
+            visible = candidates.filter(visible=True)
+            count = await visible.count()
+            if count:
+                if count == 1 and await visible.first.is_editable():
+                    purpose = " ".join([
+                        await visible.first.get_attribute(attr) or ""
+                        for attr in ("aria-label", "placeholder", "data-placeholder")
+                    ])
+                    if not re.search(r"标题|搜索|验证码|手机号|密码|登录", purpose):
+                        return visible.first
+                return None
+        return None
 
-            await close_button.click(force=True)
+    async def capture_description_diagnostic(self, page: Page) -> Path | None:
+        """Record field structure only; never capture cookies or verification content."""
+        target = getattr(self, "publish_diagnostic_path", None)
+        if not target:
+            return None
+        try:
+            url = urlsplit(page.url)
+            fields = await page.locator('textarea, input, [contenteditable], [role="textbox"]').evaluate_all('''els => els.slice(0, 40).map(el => ({
+                tag: el.tagName, role: el.getAttribute('role'),
+                editable: el.getAttribute('contenteditable'),
+                placeholder: el.getAttribute('placeholder'),
+                dataPlaceholder: el.getAttribute('data-placeholder'),
+                label: el.getAttribute('aria-label'),
+                disabled: !!el.disabled, readOnly: !!el.readOnly,
+                visible: !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
+            }))''')
+            data = {
+                "page": f"{url.scheme}://{url.netloc}{url.path}",
+                "identityVerificationVisible": bool(await page.locator(KUAISHOU_IDENTITY_VERIFICATION_SELECTOR).count()),
+                "fields": fields,
+            }
+            target = Path(target).with_suffix(".json")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            kuaishou_logger.info(f"快手文案输入框诊断已保存：{target}")
+            return target
+        except Exception:
+            kuaishou_logger.warning("未能保存快手文案输入框诊断")
+            return None
 
-            # 等待遮罩消失
-            await joyride_tooltip.wait_for(state="hidden", timeout=5000)
+    async def focus_description(self, page: Page, *, timeout: float = 30) -> Locator:
+        report = getattr(self, "on_upload_progress", None)
+        if report:
+            report("正在定位快手文案输入框")
+        deadline = asyncio.get_running_loop().time() + timeout
+        while asyncio.get_running_loop().time() < deadline:
+            if await self.wait_for_identity_verification(page):
+                deadline = asyncio.get_running_loop().time() + timeout
+            if await self.close_guide_overlay(page):
+                deadline = asyncio.get_running_loop().time() + timeout
+            description = await self.description_editor(page)
+            if description is None:
+                await page.wait_for_timeout(150)
+                continue
+            try:
+                await description.click(timeout=min(1500, max(1, (deadline - asyncio.get_running_loop().time()) * 1000)))
+                return description
+            except PlaywrightTimeoutError:
+                # Recheck challenges and resolve the current editor after a re-render.
+                if await self.wait_for_identity_verification(page):
+                    deadline = asyncio.get_running_loop().time() + timeout
+        diagnostic = await self.capture_description_diagnostic(page)
+        hint = f"页面诊断：{diagnostic}" if diagnostic else "请查看快手浏览器中的文案输入区域"
+        raise RuntimeError(f"未能定位或操作唯一的快手文案输入框（已等待 {timeout:g} 秒），尚未提交发布。{hint}")
 
-            print("✅ 已关闭 Joyride 遮罩")
-        else:
-            print("未检测到 Joyride 遮罩，继续执行")
+    async def close_guide_overlay(self, page: Page, *, timeout: float = 20) -> bool:
+        guides = page.locator('[id^="react-joyride-step"] [role="alertdialog"]:visible')
+        if not await guides.count():
+            return False
+
+        kuaishou_logger.info("检测到快手新手引导，正在关闭")
+        report = getattr(self, "on_upload_progress", None)
+        if report:
+            report("正在关闭快手新手引导")
+        deadline = asyncio.get_running_loop().time() + timeout
+        tried = set()
+        for _ in range(30):
+            if await self.wait_for_identity_verification(page):
+                deadline = asyncio.get_running_loop().time() + timeout
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                break
+            if not await guides.count():
+                # A guide can detach one step before mounting the next one.
+                await page.wait_for_timeout(min(500, remaining * 1000))
+                if not await guides.count():
+                    kuaishou_logger.info("快手新手引导已关闭")
+                    return True
+            tooltip = guides.first
+            try:
+                step_id = await tooltip.evaluate("el => el.closest('[id^=\"react-joyride-step\"]').id")
+                signature = (step_id, await tooltip.inner_text(timeout=min(1000, remaining * 1000)))
+                actions = [
+                    ("close", tooltip.locator('[data-action="close"], [aria-label="Close"], [title="Close"], [aria-label="关闭"], [title="关闭"]')),
+                    ("skip", tooltip.locator('[data-action="skip"], [aria-label="Skip"], [title="Skip"]').or_(
+                        tooltip.get_by_role("button", name=re.compile(r"^(?:跳过(?:引导)?|Skip)$", re.I))
+                    )),
+                    ("done", tooltip.get_by_role("button", name=re.compile(r"^(?:关闭(?:引导)?|我知道了|知道了|完成|结束|立即体验|开始使用|Close|Done|Finish|Got it)$", re.I))),
+                    ("next", tooltip.locator('[data-action="primary"], [data-action="next"]').or_(
+                        tooltip.get_by_role("button", name=re.compile(r"^(?:下一步|继续|Next|Continue)$", re.I))
+                    )),
+                ]
+                acted = False
+                for name, buttons in actions:
+                    key = (signature, name)
+                    if key in tried:
+                        continue
+                    visible = buttons.filter(visible=True)
+                    if not await visible.count():
+                        continue
+                    tried.add(key)
+                    try:
+                        await visible.first.click(timeout=min(1500, max(1, (deadline - asyncio.get_running_loop().time()) * 1000)))
+                        acted = True
+                        break
+                    except PlaywrightTimeoutError:
+                        continue
+                if not acted and (signature, "escape") not in tried:
+                    tried.add((signature, "escape"))
+                    await page.keyboard.press("Escape")
+                # Re-query all visible steps: clicking Skip can advance the tour.
+                await guides.first.wait_for(state="hidden", timeout=min(500, max(1, (deadline - asyncio.get_running_loop().time()) * 1000)))
+            except PlaywrightTimeoutError:
+                pass
+
+        if not await guides.count():
+            return True
+        raise RuntimeError("快手新手引导未能关闭，尚未提交发布。请在快手创作者平台完成或关闭新手引导后重试。")
 
 
 class KSVideo(KSBaseUploader):
@@ -443,6 +620,8 @@ class KSVideo(KSBaseUploader):
             kuaishou_logger.info(_msg("🧭", "小人正在赶往快手上传主页"))
             await page.wait_for_url(KUAISHOU_UPLOAD_URL_PATTERN)
 
+            await self.wait_for_identity_verification(page)
+
             upload_button = page.locator("button[class^='_upload-btn']")
             await upload_button.wait_for(state="visible", timeout=10000)
 
@@ -453,17 +632,17 @@ class KSVideo(KSBaseUploader):
 
             await asyncio.sleep(2)
 
+            await self.wait_for_identity_verification(page)
+
             know_button = page.locator('button[type="button"] span:text("我知道了")').first
             try:
                 if await know_button.count() and await know_button.is_visible():
-                    await know_button.click()
+                    await know_button.click(timeout=1500)
             except Exception:
                 pass
 
-            await self.close_guide_overlay(page)
-
             kuaishou_logger.info(_msg("✍️", "小人开始填描述和话题"))
-            await page.get_by_text("描述").locator("xpath=following-sibling::div").click()
+            await self.focus_description(page)
             await page.keyboard.press("Backspace")
             await page.keyboard.press("Control+KeyA")
             await page.keyboard.press("Delete")
@@ -478,6 +657,7 @@ class KSVideo(KSBaseUploader):
             max_retries = 60
             retry_count = 0
             while retry_count < max_retries:
+                await self.wait_for_identity_verification(page)
                 try:
                     number = await page.locator("text=上传中").count()
                     if number == 0:
@@ -499,11 +679,13 @@ class KSVideo(KSBaseUploader):
             if retry_count == max_retries:
                 kuaishou_logger.warning(_msg("😵", "超过最大重试次数，视频上传可能未完成"))
 
+            await self.wait_for_identity_verification(page)
             await self.set_thumbnail(page)
 
             if self.publish_strategy == KUAISHOU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
                 await self.set_schedule_time(page, self.publish_date)
 
+            await self.wait_for_identity_verification(page)
             while True:
                 try:
                     publish_button = page.get_by_text("发布", exact=True)
@@ -512,10 +694,12 @@ class KSVideo(KSBaseUploader):
                         await publish_button.click()
 
                     await asyncio.sleep(1)
+                    await self.wait_for_identity_verification(page)
                     confirm_button = page.get_by_text("确认发布")
                     if await confirm_button.count() > 0:
                         await confirm_button.click()
 
+                    await self.wait_for_identity_verification(page)
                     await page.wait_for_url(KUAISHOU_MANAGE_URL_PATTERN, timeout=5000)
                     kuaishou_logger.success(_msg("🥳", "视频发布成功，小人开心收工"))
                     confirmed(self)
@@ -599,14 +783,12 @@ class KSNote(KSBaseUploader):
         know_button = page.locator('button[type="button"] span:text("我知道了")').first
         try:
             if await know_button.count() and await know_button.is_visible():
-                await know_button.click()
+                await know_button.click(timeout=1500)
         except Exception:
             pass
 
-        await self.close_guide_overlay(page)
-
         kuaishou_logger.info(_msg("✍️", "小人开始填写图文内容和话题"))
-        await page.get_by_text("描述").locator("xpath=following-sibling::div").click()
+        await self.focus_description(page)
         await page.keyboard.press("Backspace")
         await page.keyboard.press("Control+KeyA")
         await page.keyboard.press("Delete")

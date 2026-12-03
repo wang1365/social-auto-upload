@@ -18,7 +18,6 @@ import {
 import TaskTable from "../components/TaskTable.vue";
 const dialog = ref(false),
   url = ref(""),
-  subtitles = ref(false),
   busy = ref(false);
 const tab = ref("tasks");
 const preprocess = ref(false);
@@ -35,7 +34,6 @@ onMounted(() =>
 );
 const tasks = computed(() => state.tasks.filter((t) => t.kind === "download"));
 function openDownload() {
-  subtitles.value = false;
   dialog.value = true;
 }
 const history = computed(() => {
@@ -53,7 +51,7 @@ async function submit() {
   await act(async () => {
     const result = await post<{ id: string }>("/downloads", {
       url: url.value,
-      subtitles: subtitles.value,
+      subtitles: false,
       preprocess: preprocess.value,
       audio_edit: audioEdit.value,
       processing_config: preprocess.value ? processingConfig.value : undefined,
@@ -72,7 +70,7 @@ async function submit() {
     <div>
       <div class="eyebrow">视频下载</div>
       <h1>下载中心</h1>
-      <p>下载视频与字幕，完成后进入素材库。</p>
+      <p>下载视频，完成后进入素材库。</p>
     </div>
     <el-button type="primary" :icon="Plus" @click="openDownload"
       >新建下载</el-button
@@ -130,10 +128,6 @@ async function submit() {
           placeholder="粘贴 YouTube 单条视频链接"
           clearable
           @keyup.enter="submit" /></el-form-item
-      ><el-form-item
-        ><el-checkbox v-model="subtitles"
-          >同时下载可用字幕</el-checkbox
-        ></el-form-item
       >
       <div class="source-options">
         <el-checkbox v-model="preprocess">下载后预处理</el-checkbox>

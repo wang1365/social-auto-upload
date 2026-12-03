@@ -1,4 +1,5 @@
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
 
@@ -6,6 +7,30 @@ from myUtils.youtube_downloader import FALLBACK_FORMAT, PRIMARY_FORMAT, download
 
 
 class YoutubeDownloaderTests(unittest.TestCase):
+    def test_subtitle_download_is_disabled_even_when_requested_with_existing_sidecar(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "sample.mp4"
+            video.write_bytes(b"video")
+            subtitle = root / "sample.en.srt"
+            subtitle.write_text("existing subtitles", encoding="utf-8")
+            with patch("myUtils.youtube_downloader.YoutubeDL") as downloader:
+                downloader.return_value.__enter__.return_value.extract_info.return_value = {
+                    "requested_downloads": [{"filepath": str(video)}],
+                    "requested_subtitles": {"en": {"filepath": str(subtitle)}},
+                    "automatic_captions": {"en": []},
+                }
+                final, sidecar = download_video(
+                    "https://youtu.be/dQw4w9WgXcQ", root, "sample", download_subtitles=True,
+                )
+            self.assertEqual(final, video)
+            self.assertIsNone(sidecar)
+            downloader.assert_called_once()
+            options = downloader.call_args.args[0]
+            self.assertFalse(options["writesubtitles"])
+            self.assertFalse(options["writeautomaticsub"])
+            self.assertEqual(subtitle.read_text(encoding="utf-8"), "existing subtitles")
+
     def test_download_video_prefers_highest_quality_selector_first(self):
         calls: list[dict] = []
         existing_file = Path(__file__).resolve()

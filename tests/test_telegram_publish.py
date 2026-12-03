@@ -51,7 +51,8 @@ def test_album_extractor_selects_requested_message_and_downloader_uses_combined_
     assert path == output and subtitle is None
     options = download.call_args.args[0]
     assert options["format"] == "best" and options["noplaylist"] is True
-    assert "cookiefile" not in options and "writesubtitles" not in options
+    assert "cookiefile" not in options
+    assert options["writesubtitles"] is False and options["writeautomaticsub"] is False
     assert options["proxy"] == "http://127.0.0.1:7890"
 
 
@@ -81,7 +82,8 @@ def test_submission_is_idempotent_and_keeps_platforms_separate(client):
     assert payload["subtitles"] is False and payload["publish_jobs"] == []
     youtube = client.post("/api/v2/youtube/downloads", json={**body, "url": "https://youtu.be/dQw4w9WgXcQ"})
     assert youtube.status_code == 202 and youtube.json()["id"] != task_id
-    assert client.post("/api/v2/telegram/downloads", json={**body, "subtitles": True}).status_code == 400
+    legacy = client.post("/api/v2/telegram/downloads", json={**body, "subtitles": True})
+    assert legacy.status_code == 202 and legacy.json()["id"] == task_id
 
 
 @pytest.mark.parametrize("preprocess, success", [(False, True), (True, True), (True, False)])

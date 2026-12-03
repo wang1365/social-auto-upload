@@ -31,7 +31,7 @@ describe("YouTube source selection", () => {
       restoreYouTubeDraft(
         JSON.stringify({ subtitles: true, subtitlePreferenceVersion: 1 }),
       ).subtitles,
-    ).toBe(true);
+    ).toBe(false);
     const draft = restoreYouTubeDraft(
       JSON.stringify({
         url: "https://youtu.be/dQw4w9WgXcQ",

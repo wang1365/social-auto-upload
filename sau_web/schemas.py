@@ -47,6 +47,7 @@ class PublishItem(Input):
     description: str = Field(default="", max_length=5000)
     tags: list[str] = Field(default_factory=list, max_length=20)
     audio_edit: AudioEdit | None = None
+    cover_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
     @field_validator("tags")
     @classmethod
@@ -70,6 +71,13 @@ class DownloadInput(Input):
     preprocess: bool | None = None
     processing_config: dict[str, Any] | None = None
     audio_edit: AudioEdit | None = None
+    workflow: Literal["publish"] | None = None
+
+    @field_validator("subtitles")
+    @classmethod
+    def disable_subtitles(cls, value):
+        # Accept older clients without allowing them to re-enable downloads.
+        return False
 
 
 class YouTubeDownloadInput(DownloadInput):
@@ -116,6 +124,7 @@ class ProcessingInput(Input):
     processing_config: dict[str, Any] | None = None
     preprocess: bool = True
     audio_edit: AudioEdit | None = None
+    workflow: Literal["publish"] | None = None
 
 
 class AudioPreviewInput(ProcessingInput):
@@ -126,6 +135,17 @@ class AudioPreviewInput(ProcessingInput):
 class ProcessingPreviewInput(Input):
     material_id: int = Field(gt=0)
     processing_config: dict[str, Any] | None = None
+
+
+class CoverInput(Input):
+    time: float = Field(ge=0, allow_inf_nan=False)
+
+
+class CoverResult(BaseModel):
+    id: str
+    material_id: int
+    time: float
+    duration: float
 
 
 class LLMInput(Input):

@@ -110,9 +110,9 @@ def make_uploader(platform, cookie, video, title, description, tags):
         return module.TencentVideo(**common)
     uploader_type = {1: "XiaoHongShuVideo", 3: "DouYinVideo", 4: "KSVideo"}[platform]
     uploader = getattr(module, uploader_type)(
-        # Douyin may require SMS verification on publish even with valid cookies.
+        # Douyin and Kuaishou can require human verification with valid cookies.
         # Keep this page visible so the user can complete it without losing the upload.
-        **common, desc=description, headless=platform != 3, debug=False
+        **common, desc=description, headless=platform not in (3, 4), debug=False
     )
     if platform == 3:
         uploader.browser_profile_dir = account_profile_dir(cookie)

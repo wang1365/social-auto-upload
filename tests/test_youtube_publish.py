@@ -116,7 +116,7 @@ def test_skipping_preprocessing_keeps_original_even_with_subtitles_and_global_au
     subtitle.write_text('subtitle', encoding='utf-8')
     with patch.object(services, 'extract_video_metadata', return_value={'title': 'Original'}), \
          patch.object(services, 'translate_title_to_zh', return_value=''), \
-         patch.object(services, 'download_video', return_value=(path, subtitle)), \
+         patch.object(services, 'download_video', return_value=(path, subtitle)) as download, \
          patch.object(services, 'embed_subtitle_into_video') as embed, \
          patch.object(services, 'translate_subtitle_file_to_zh') as translate, \
          patch.object(service.processing_service, 'create_task') as process, \
@@ -124,6 +124,8 @@ def test_skipping_preprocessing_keeps_original_even_with_subtitles_and_global_au
         task_id = service.create_youtube_download_task(URL, background=False)
         service._process_youtube_download(task_id, URL, True, None)
     assert service.get_youtube_task(task_id)['status'] == 'success'
+    assert service.get_youtube_task(task_id)['downloadSubtitles'] is False
+    assert download.call_args.kwargs['download_subtitles'] is False
     embed.assert_not_called()
     translate.assert_not_called()
     process.assert_not_called()

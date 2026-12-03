@@ -105,7 +105,11 @@ def test_publish_upload_local_videos_preserves_draft_and_recovers_from_errors(cl
             expect(upload_button).to_be_enabled()
             expect(page.locator('input[aria-label="上传本地视频文件"]')).to_have_value("")
             expect(page.locator(".publish-import-progress")).to_have_count(0)
+            page.get_by_role("button", name="下一步：预处理", exact=True).click()
+            page.get_by_role("button", name="跳过预处理，进入上传", exact=True).click()
             page.get_by_placeholder("为这条视频写一个标题").fill("保留已编辑的标题")
+            page.get_by_role("button", name="上一步：预处理", exact=True).click()
+            page.get_by_role("button", name="上一步：内容来源", exact=True).click()
             # Append another upload without replacing the selected videos or copy.
             with page.expect_file_chooser() as chosen:
                 upload_button.click()

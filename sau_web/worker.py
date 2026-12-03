@@ -105,10 +105,10 @@ class Worker:
             service._process_telegram_download(internal, payload["url"], self.progress)
         else:
             internal = service.create_youtube_download_task(
-                payload["url"], payload["subtitles"], background=False
+                payload["url"], False, background=False
             )
             service._process_youtube_download(
-                internal, payload["url"], payload["subtitles"], self.progress
+                internal, payload["url"], False, self.progress
             )
         result = service.get_youtube_task(internal)
         if result["status"] == "failed":
@@ -256,6 +256,16 @@ class Worker:
         uploader = adapters.make_uploader(
             account["type"], cookie, video, p["title"], p["description"], p["tags"]
         )
+        if p.get("cover_id"):
+            from sau_web.covers import Covers
+            covers = Covers(self.home)
+            if account["type"] == 2:
+                raise ValueError("视频号暂不支持自定义封面")
+            if account["type"] == 3:
+                uploader.thumbnail_landscape_path = str(covers.resolve(material["id"], video, p["cover_id"], "landscape"))
+                uploader.thumbnail_portrait_path = str(covers.resolve(material["id"], video, p["cover_id"], "portrait"))
+            else:
+                uploader.thumbnail_path = str(covers.resolve(material["id"], video, p["cover_id"]))
         uploader.on_publish_attempt = lambda: self.update(
             phase="正在提交发布", result={"attempted": True}
         )

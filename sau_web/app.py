@@ -29,6 +29,7 @@ from sau_web.store import ACTIVE, Conflict, Store
 from sau_web.youtube_urls import youtube_video_url
 from myUtils.telegram_downloader import telegram_video_url, diagnose_telegram_error
 from sau_web.audio import AudioLibrary, register_audio_routes
+from sau_web.covers import Covers
 from sau_web.youtube_cookies import browser_cookies_to_netscape
 
 API = "/api/v2"
@@ -486,6 +487,16 @@ def create_app(home: Path | None = None, *, start_workers=True):
         row = material(material_id)
         return {"text": services().read_subtitle_text(row.get("subtitle_path"))}
 
+    @app.post(API + "/materials/{material_id}/covers", response_model=schemas.CoverResult)
+    def create_cover(material_id: int, body: schemas.CoverInput):
+        row, path = material_path(material_id)
+        return Covers(home).create(material_id, path, body.time)
+
+    @app.get(API + "/materials/{material_id}/covers/{cover_id}")
+    def cover_image(material_id: int, cover_id: str, variant: str = "source"):
+        row, path = material_path(material_id)
+        return FileResponse(Covers(home).resolve(material_id, path, cover_id, variant), media_type="image/jpeg")
+
     @app.post(
         API + "/materials/{material_id}/preview",
         response_model=schemas.TaskCreated,
@@ -534,6 +545,12 @@ def create_app(home: Path | None = None, *, start_workers=True):
             jobs = []
             for item in body.items:
                 row, path = material_path(item.material_id)
+                if item.cover_id:
+                    if item.audio_edit:
+                        error("请先完成配乐处理，再从最终视频选择封面")
+                    if any(selected["type"] == 2 for selected in chosen_accounts):
+                        error("视频号暂不支持自定义封面，请清除封面或取消该账号")
+                    Covers(home).resolve(item.material_id, path, item.cover_id)
                 AudioLibrary(home, store).validate_edit(item.audio_edit.model_dump() if item.audio_edit else None)
                 item_jobs = []
                 for selected in chosen_accounts:
@@ -686,8 +703,6 @@ def create_app(home: Path | None = None, *, start_workers=True):
         url = (telegram_video_url if telegram else youtube_video_url)(body.url)
         if not url:
             error("请输入 Telegram 公开频道的消息链接（https://t.me/频道名/消息编号）" if telegram else "请输入有效的单条 YouTube 视频链接")
-        if telegram and body.subtitles:
-            error("Telegram 链接不支持下载字幕，请关闭字幕选项")
         if body.account_ids and not body.title.strip():
             error("请填写发布标题")
         with mutation_lock:
@@ -703,6 +718,8 @@ def create_app(home: Path | None = None, *, start_workers=True):
                     "description": item.description if PLATFORMS[selected["type"]]["description"] else ""})
             payload = {"url": url, "subtitles": body.subtitles, "publish_jobs": jobs,
                 "preprocess": body.preprocess, "audio_edit": body.audio_edit.model_dump() if body.audio_edit else None}
+            if body.workflow:
+                payload["workflow"] = body.workflow
             if telegram:
                 payload["source"] = "telegram"
             if body.preprocess:
@@ -726,6 +743,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
                     "material_id": row["id"],
                     "config": services().normalize_video_processing_config(body.processing_config or services().get_video_processing_settings()) if body.preprocess else None,
                     "audio_edit": AudioLibrary(home, store).validate_edit(body.audio_edit.model_dump() if body.audio_edit else None),
+                    "workflow": body.workflow,
                 },
                 material_id=row["id"],
             )
@@ -794,7 +812,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
             return queue(
                 task["kind"],
                 task["title"],
-                task["payload"],
+                {**task["payload"], "subtitles": False} if task["kind"] == "download" else task["payload"],
                 account_id=task["account_id"],
                 material_id=task["material_id"],
                 parent_id=task_id,

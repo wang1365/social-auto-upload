@@ -122,7 +122,7 @@ def test_browser_workflow_and_layout(tmp_path, monkeypatch):
                 ), path
             page.goto(f"http://127.0.0.1:{port}/publish")
             expect(
-                page.get_by_role("button", name="开始发布", exact=True)
+                page.get_by_role("button", name="下一步：预处理", exact=True)
             ).to_be_disabled()
             page.get_by_role("button", name="选择素材", exact=True).click()
             dialog = page.get_by_role("dialog", name="选择视频素材")
@@ -130,6 +130,8 @@ def test_browser_workflow_and_layout(tmp_path, monkeypatch):
             dialog.locator(".el-table__header .el-checkbox").click()
             dialog.get_by_role("button", name="确定选择").click()
             expect(page.locator(".selected-material")).to_have_count(2)
+            page.get_by_role("button", name="下一步：预处理", exact=True).click()
+            page.get_by_role("button", name="跳过预处理，进入上传", exact=True).click()
             expect(
                 page.locator(".account-option-name strong").filter(
                     has_text="拾光创作号"
@@ -157,7 +159,7 @@ def test_browser_workflow_and_layout(tmp_path, monkeypatch):
             page.reload()
             expect(page.locator(".selected-material")).to_have_count(2)
             expect(
-                page.get_by_role("button", name="开始发布", exact=True)
+                page.get_by_role("button", name="上传发布", exact=True)
             ).to_be_enabled()
             page.locator(".preview-stage video").evaluate(
                 "video => video.play().then(() => video.pause())"
@@ -168,13 +170,13 @@ def test_browser_workflow_and_layout(tmp_path, monkeypatch):
                     "document.documentElement.scrollWidth <= window.innerWidth"
                 ), width
                 expect(
-                    page.get_by_role("button", name="开始发布", exact=True)
+                    page.get_by_role("button", name="上传发布", exact=True)
                 ).to_be_in_viewport()
                 page.screenshot(
                     path=str(output / f"publish-{width}.png"), full_page=True
                 )
             page.set_viewport_size({"width": 1440, "height": 900})
-            page.get_by_role("button", name="开始发布", exact=True).click()
+            page.get_by_role("button", name="上传发布", exact=True).click()
             page.get_by_role("button", name="确定", exact=True).click()
             expect(page.locator(".task-table .el-table__body tr")).to_have_count(4)
             assert len(store.list(kind="publish")) == 4

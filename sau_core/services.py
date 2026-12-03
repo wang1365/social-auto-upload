@@ -814,11 +814,11 @@ class DownloadService:
 
         task_id = uuid.uuid4().hex
         with self.lock:
-            self.tasks[task_id] = self._new_task(task_id, url, bool(download_subtitles))
+            self.tasks[task_id] = self._new_task(task_id, url, False)
         if background:
             threading.Thread(
                 target=self._process_youtube_download,
-                args=(task_id, url, bool(download_subtitles), callback),
+                args=(task_id, url, False, callback),
                 daemon=True,
             ).start()
         return task_id
@@ -853,7 +853,7 @@ class DownloadService:
         self._process_video_download(task_id, url, False, callback, source="telegram")
 
     def _process_youtube_download(self, task_id, url, download_subtitles, callback):
-        self._process_video_download(task_id, url, download_subtitles, callback)
+        self._process_video_download(task_id, url, False, callback)
 
     def _process_video_download(self, task_id, url, download_subtitles, callback, *, source="youtube"):
         telegram = source == "telegram"

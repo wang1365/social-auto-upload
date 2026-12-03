@@ -681,6 +681,111 @@
         }
       }
     },
+    "/api/v2/materials/{material_id}/covers": {
+      "post": {
+        "summary": "Create Cover",
+        "operationId": "create_cover_api_v2_materials__material_id__covers_post",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Material Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoverInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/materials/{material_id}/covers/{cover_id}": {
+      "get": {
+        "summary": "Cover Image",
+        "operationId": "cover_image_api_v2_materials__material_id__covers__cover_id__get",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Material Id"
+            }
+          },
+          {
+            "name": "cover_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cover Id"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "source",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/materials/{material_id}/preview": {
       "post": {
         "summary": "Preview",
@@ -2261,6 +2366,18 @@
           },
           "audio_edit": {
             "$ref": "#/components/schemas/AudioEdit"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "publish"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
           }
         },
         "additionalProperties": false,
@@ -2445,6 +2562,49 @@
         ],
         "title": "BrowserCookieImport"
       },
+      "CoverInput": {
+        "properties": {
+          "time": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "time"
+        ],
+        "title": "CoverInput"
+      },
+      "CoverResult": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "material_id": {
+            "type": "integer",
+            "title": "Material Id"
+          },
+          "time": {
+            "type": "number",
+            "title": "Time"
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "material_id",
+          "time",
+          "duration"
+        ],
+        "title": "CoverResult"
+      },
       "DownloadInput": {
         "properties": {
           "url": {
@@ -2490,6 +2650,18 @@
                 "type": "null"
               }
             ]
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "publish"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
           }
         },
         "additionalProperties": false,
@@ -2768,6 +2940,18 @@
                 "type": "null"
               }
             ]
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "publish"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
           }
         },
         "additionalProperties": false,
@@ -2876,6 +3060,18 @@
                 "type": "null"
               }
             ]
+          },
+          "cover_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Id"
           }
         },
         "additionalProperties": false,
@@ -3186,6 +3382,18 @@
               }
             ]
           },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "publish"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          },
           "request_key": {
             "type": "string",
             "maxLength": 100,
@@ -3417,6 +3625,18 @@
                 "type": "null"
               }
             ]
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "publish"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
           },
           "request_key": {
             "type": "string",

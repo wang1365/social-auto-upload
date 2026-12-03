@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   Plus,
@@ -20,6 +20,7 @@ import {
   type Batch,
   type Material,
   type PublishItem,
+  type Task,
 } from "../api";
 import {
   act,
@@ -40,8 +41,22 @@ import MusicEditor from "../components/MusicEditor.vue";
 import type { AudioEdit } from "../audio-edit";
 import { restoreYouTubeDraft, youtubeVideoUrl } from "../youtube-publish";
 import { telegramVideoUrl } from "../telegram-publish";
+import CoverPicker from "../components/CoverPicker.vue";
+import { emptyFlow, restoreFlow } from "../publish-flow";
 
 const draft = ref(restoreDraft(localStorage.getItem("sau-publish-draft-v2")));
+const flow = ref(restoreFlow(localStorage.getItem("sau-publish-flow-v1")));
+const flowTasks = ref<Task[]>([]);
+const flowError = ref("");
+const coverBusy = ref(false);
+const waiting = computed(
+  () => !!flow.value.download || flow.value.jobs.length > 0,
+);
+watch(
+  flow,
+  (value) => localStorage.setItem("sau-publish-flow-v1", JSON.stringify(value)),
+  { deep: true, flush: "sync" },
+);
 const savedSource = localStorage.getItem("sau-publish-source-mode");
 const sourceMode = ref<"local" | "youtube" | "telegram">(
   savedSource === "youtube" || savedSource === "telegram"
@@ -77,7 +92,6 @@ const translatedTitle = ref("");
 const recommendations = ref<string[]>([]);
 const recommendationsCollapsed = ref(false);
 const titleWarning = ref("");
-const processingDialog = ref(false);
 const processingConfig = ref<Record<string, any>>({});
 const savedProcessingConfig = ref<Record<string, any>>({});
 watch(
@@ -91,7 +105,7 @@ watch(
   { deep: true },
 );
 const videoCount = computed(() =>
-  sourceMode.value !== "local"
+  flow.value.step === 1 && sourceMode.value !== "local"
     ? Number(!!validLinkUrl.value)
     : materials.value.length,
 );
@@ -100,15 +114,9 @@ for (const [value, key] of [
   [youtubeDraft, "sau-youtube-publish-draft"],
   [telegramDraft, "sau-telegram-publish-draft"],
 ] as const) {
-  watch(
-    value,
-    (draft) =>
-      localStorage.setItem(
-        key,
-        JSON.stringify({ ...draft, subtitlePreferenceVersion: 1 }),
-      ),
-    { deep: true },
-  );
+  watch(value, (draft) => localStorage.setItem(key, JSON.stringify(draft)), {
+    deep: true,
+  });
 }
 watch(
   () => linkDraft.value.url,
@@ -159,14 +167,15 @@ const fillTitle = ref(false),
   fillTags = ref(true);
 const previewFailed = ref(false);
 const currentMaterial = computed(() =>
-  sourceMode.value === "local"
-    ? materials.value.find((m) => m.id === current.value)
-    : undefined,
+  materials.value.find((m) => m.id === current.value),
 );
 const currentItem = computed(() =>
-  sourceMode.value !== "local"
+  flow.value.step === 1 && sourceMode.value !== "local"
     ? linkDraft.value
     : draft.value.items.find((m) => m.material_id === current.value),
+);
+const currentUploadItem = computed(() =>
+  draft.value.items.find((item) => item.material_id === current.value),
 );
 const accounts = computed(() =>
   state.accounts.filter((a) => !platform.value || a.type === platform.value),
@@ -186,8 +195,9 @@ const publishTasks = computed(() =>
     (t) =>
       t.kind === "publish" ||
       (["download", "processing"].includes(t.kind) &&
-        Array.isArray(t.payload.publish_jobs) &&
-        t.payload.publish_jobs.length > 0),
+        (t.payload.workflow === "publish" ||
+          (Array.isArray(t.payload.publish_jobs) &&
+            t.payload.publish_jobs.length > 0))),
   ),
 );
 const expected = computed(
@@ -195,12 +205,14 @@ const expected = computed(
 );
 const canSubmit = computed(
   () =>
+    flow.value.step === 3 &&
+    !coverBusy.value &&
+    !waiting.value &&
     !initializing.value &&
     !importing.value &&
     expected.value > 0 &&
-    (sourceMode.value !== "local"
-      ? !!validLinkUrl.value && !!linkDraft.value.title.trim()
-      : draft.value.items.every((i) => i.title.trim())) &&
+    draft.value.items.every((i) => i.title.trim()) &&
+    !(includesTencent.value && draft.value.items.some((i) => i.cover_id)) &&
     !titleBusy.value &&
     selectedAccounts.value.every((a) => a.status === 1),
 );
@@ -244,7 +256,10 @@ onMounted(async () => {
       sessionStorage.getItem("sau-publish-selection") || "[]",
     ) as number[];
     sessionStorage.removeItem("sau-publish-selection");
-    if (fromLibrary.length) sourceMode.value = "local";
+    if (fromLibrary.length) {
+      sourceMode.value = "local";
+      flow.value = emptyFlow();
+    }
     const ids = [
       ...new Set([
         ...draft.value.items.map((i) => i.material_id),
@@ -285,6 +300,14 @@ onMounted(async () => {
     }
   });
   initializing.value = false;
+  await pollFlow();
+  flowTimer = setInterval(() => {
+    void pollFlow();
+  }, 1500);
+});
+let flowTimer: ReturnType<typeof setInterval> | undefined;
+onUnmounted(() => {
+  clearInterval(flowTimer);
 });
 
 function makeItem(m: Material): PublishItem {
@@ -366,70 +389,255 @@ function bulkFill() {
   bulkDialog.value = false;
   ElMessage.success("已填充到所有选中素材，您仍可逐条修改");
 }
+function enterProcessing() {
+  flow.value.inputs = draft.value.items.map((item) => ({
+    ...item,
+    tags: [...item.tags],
+    cover_id: null,
+    audio_edit: null,
+  }));
+  flow.value.jobs = [];
+  flow.value.step = 2;
+  flowError.value = "";
+}
+async function startSource() {
+  if (busy.value || waiting.value || initializing.value || importing.value)
+    return;
+  if (sourceMode.value === "local") {
+    if (materials.value.length) enterProcessing();
+    return;
+  }
+  if (!validLinkUrl.value) return;
+  busy.value = true;
+  try {
+    const body = {
+      url: validLinkUrl.value,
+      account_ids: [],
+      preprocess: false,
+      subtitles: false,
+      workflow: "publish",
+    };
+    const content = JSON.stringify([sourceMode.value, body]);
+    let key = crypto.randomUUID();
+    try {
+      const prior = JSON.parse(
+        localStorage.getItem("sau-publish-download-request") || "null",
+      );
+      if (prior?.content === content && typeof prior.key === "string")
+        key = prior.key;
+    } catch {
+      /* Discard a damaged request cache. */
+    }
+    localStorage.setItem(
+      "sau-publish-download-request",
+      JSON.stringify({ key, content }),
+    );
+    const result = await post<{ id: string }>(
+      `/${sourceMode.value}/downloads`,
+      { ...body, request_key: key },
+    );
+    flow.value.download = {
+      id: result.id,
+      title: linkDraft.value.title,
+      description: linkDraft.value.description,
+      tags: [...linkDraft.value.tags],
+    };
+    localStorage.removeItem("sau-publish-download-request");
+    flowError.value = "";
+    ElMessage.success("已开始下载，完成后进入预处理，不会自动上传");
+    await refresh();
+  } catch (error) {
+    ElMessage.error((error as Error).message);
+  } finally {
+    busy.value = false;
+  }
+  await pollFlow();
+}
+let polling = false;
+async function pollFlow() {
+  if (polling || initializing.value || busy.value) return;
+  const ids = flow.value.download
+    ? [flow.value.download.id]
+    : flow.value.jobs.map((job) => job.taskId);
+  if (!ids.length) return;
+  polling = true;
+  const signature = JSON.stringify(ids);
+  try {
+    const tasks = await Promise.all(ids.map((id) => api<Task>(`/tasks/${id}`)));
+    const currentIds = flow.value.download
+      ? [flow.value.download.id]
+      : flow.value.jobs.map((job) => job.taskId);
+    if (JSON.stringify(currentIds) !== signature) return;
+    flowTasks.value = tasks;
+    flowError.value = "";
+    if (tasks.some((task) => task.status !== "succeeded")) return;
+    if (flow.value.download) {
+      const row = await api<Material>(
+        `/materials/${tasks[0]!.result.materialId}`,
+      );
+      const saved = flow.value.download;
+      if (!saved || saved.id !== ids[0]) return;
+      const item = makeItem(row);
+      item.title = saved.title.trim() || item.title;
+      item.description = saved.description;
+      item.tags = [...saved.tags];
+      materials.value = [row];
+      draft.value.items = [item];
+      current.value = row.id;
+      flow.value.download = null;
+      enterProcessing();
+      ElMessage.success("下载完成，请确认预处理设置");
+    } else if (flow.value.jobs.length === flow.value.inputs.length) {
+      const ready = await Promise.all(
+        flow.value.jobs.map(async (job) => {
+          const task = tasks.find((t) => t.id === job.taskId)!;
+          const id = Number(
+            task.result.materialId || task.result.processedMaterialId,
+          );
+          const row = await api<Material>(`/materials/${id}`);
+          const item = flow.value.inputs.find(
+            (i) => i.material_id === job.materialId,
+          )!;
+          return {
+            row,
+            item: {
+              ...item,
+              material_id: id,
+              cover_id: null,
+              audio_edit: null,
+            },
+          };
+        }),
+      );
+      if (JSON.stringify(flow.value.jobs.map((j) => j.taskId)) !== signature)
+        return;
+      materials.value = ready.map((r) => r.row);
+      draft.value.items = ready.map((r) => r.item);
+      current.value = materials.value[0]?.id || null;
+      flow.value.jobs = [];
+      flow.value.step = 3;
+      ElMessage.success("预处理完成，请设置封面并确认上传");
+    }
+  } catch (error) {
+    flowError.value = (error as Error).message;
+  } finally {
+    polling = false;
+  }
+}
+async function processVideos() {
+  if (busy.value || initializing.value) return;
+  busy.value = true;
+  try {
+    if (!flow.value.visual && !flow.value.audio) {
+      draft.value.items = flow.value.inputs.map((item) => ({
+        ...item,
+        cover_id: null,
+        audio_edit: null,
+      }));
+      materials.value = await Promise.all(
+        draft.value.items.map((item) =>
+          api<Material>(`/materials/${item.material_id}`),
+        ),
+      );
+      current.value = materials.value[0]?.id || null;
+      flow.value.step = 3;
+      return;
+    }
+    for (const item of flow.value.inputs) {
+      if (flow.value.jobs.some((job) => job.materialId === item.material_id))
+        continue;
+      const result = await post<{ id: string }>("/processing", {
+        material_id: item.material_id,
+        preprocess: flow.value.visual,
+        processing_config: flow.value.visual
+          ? processingConfig.value
+          : undefined,
+        audio_edit: flow.value.audio,
+        workflow: "publish",
+      });
+      flow.value.jobs.push({ materialId: item.material_id, taskId: result.id });
+    }
+    await refresh();
+  } catch (error) {
+    flowError.value = (error as Error).message;
+  } finally {
+    busy.value = false;
+  }
+  await pollFlow();
+}
+async function retryFlowTask(task: Task) {
+  await act(async () => {
+    const result = await post<{ id: string }>(`/tasks/${task.id}/retry`);
+    if (flow.value.download?.id === task.id) flow.value.download.id = result.id;
+    const job = flow.value.jobs.find((job) => job.taskId === task.id);
+    if (job) job.taskId = result.id;
+    flowTasks.value = [];
+    await pollFlow();
+  });
+}
+async function backToProcessing() {
+  await act(async () => {
+    flow.value.inputs = flow.value.inputs.map((item, index) => ({
+      ...item,
+      title: draft.value.items[index]?.title || item.title,
+      description: draft.value.items[index]?.description || "",
+      tags: draft.value.items[index]?.tags || item.tags,
+    }));
+    materials.value = await Promise.all(
+      flow.value.inputs.map((item) =>
+        api<Material>(`/materials/${item.material_id}`),
+      ),
+    );
+    draft.value.items = flow.value.inputs.map((item) => ({
+      ...item,
+      cover_id: null,
+    }));
+    current.value = materials.value[0]?.id || null;
+    flow.value.step = 2;
+  });
+}
+async function clearFlow() {
+  if (
+    !(await confirm(
+      "清空本次流程的草稿？已下载或处理的视频会保留在素材库。",
+      "清空草稿",
+    ))
+  )
+    return;
+  flow.value = emptyFlow();
+  flowTasks.value = [];
+  flowError.value = "";
+  if (sourceMode.value !== "local") linkDraft.value = restoreYouTubeDraft(null);
+  draft.value = emptyDraft();
+  materials.value = [];
+  current.value = null;
+}
 async function submit() {
   if (!canSubmit.value || busy.value) return;
   if (
     !(await confirm(
-      sourceMode.value !== "local"
-        ? `下载这条 ${linkName.value} 视频${linkDraft.value.preprocess ? "并完成预处理后" : "后"}，发布到 ${selectedAccounts.value.length} 个账号。请确认标题和账号无误。`
-        : `即将将 ${draft.value.items.length} 条视频发布到 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认文案和账号无误。`,
-      "确认立即发布",
+      `即将上传 ${draft.value.items.length} 条视频至 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认成片、封面与文案。`,
+      "确认上传发布",
     ))
   )
     return;
   busy.value = true;
-  await act(async () => {
-    if (sourceMode.value !== "local") {
-      const body = {
-        ...linkDraft.value,
-        url: validLinkUrl.value,
-        subtitles:
-          sourceMode.value === "telegram" ? false : linkDraft.value.subtitles,
-        account_ids: draft.value.account_ids,
-        processing_config: linkDraft.value.preprocess
-          ? processingConfig.value
-          : undefined,
-      };
-      const content = JSON.stringify(body);
-      let requestKey = crypto.randomUUID();
-      try {
-        const previous = JSON.parse(
-          localStorage.getItem("sau-youtube-submission") || "null",
-        );
-        if (previous?.content === content && typeof previous.key === "string")
-          requestKey = previous.key;
-      } catch {
-        /* A damaged cache starts a fresh submission. */
-      }
-      localStorage.setItem(
-        "sau-youtube-submission",
-        JSON.stringify({ key: requestKey, content }),
-      );
-      const result = await post<{ id: string }>(
-        `/${sourceMode.value}/downloads`,
-        {
-          ...body,
-          request_key: requestKey,
-        },
-      );
-      localStorage.removeItem("sau-youtube-submission");
-      ElMessage.success("已提交，下载完成后按所选流程自动发布");
-      linkDraft.value = restoreYouTubeDraft(null);
-      drawerTask.value = result.id;
+  try {
+    await act(async () => {
+      const batch = await post<Batch>("/publish-batches", draft.value);
+      ElMessage.success(`已提交 ${batch.tasks.length} 条上传任务`);
+      draft.value = emptyDraft();
+      flow.value = emptyFlow();
+      flowTasks.value = [];
+      materials.value = [];
+      current.value = null;
+      localStorage.removeItem("sau-publish-draft-v2");
       activeTab.value = "history";
       await refresh();
-      return;
-    }
-    const batch = await post<Batch>("/publish-batches", draft.value);
-    ElMessage.success(`已提交 ${batch.tasks.length} 条发布任务`);
-    draft.value = emptyDraft();
-    materials.value = [];
-    current.value = null;
-    localStorage.removeItem("sau-publish-draft-v2");
-    activeTab.value = "history";
-    await refresh();
-  });
-  busy.value = false;
+    });
+  } finally {
+    busy.value = false;
+  }
 }
 
 async function fetchYoutubeTitle() {
@@ -517,24 +725,67 @@ async function assistTitle(action: "translate" | "recommend") {
   <section v-if="activeTab === 'history'" class="panel">
     <TaskTable :tasks="publishTasks" />
   </section>
-  <div v-else class="publish-layout">
+  <div v-else class="publish-layout workflow-layout">
+    <div class="workflow-heading">
+      <el-steps :active="flow.step - 1" finish-status="success" align-center>
+        <el-step title="1. 下载" description="下载视频或选择本地素材" />
+        <el-step title="2. 预处理" description="配置画面和配乐，预览成片" />
+        <el-step title="3. 上传" description="选择封面、文案和账号" />
+      </el-steps>
+    </div>
+    <section
+      v-if="waiting || flowError"
+      class="panel workflow-status"
+      aria-live="polite"
+    >
+      <h2>{{ flow.step === 1 ? "下载进度" : "预处理进度" }}</h2>
+      <p class="muted small">
+        完成后进入下一步，不会自动上传。离开页面后任务继续运行，返回可继续。
+      </p>
+      <p v-if="flowError" class="danger-text">{{ flowError }}</p>
+      <div v-for="task in flowTasks" :key="task.id" class="workflow-task">
+        <span>{{ task.title }} · {{ task.phase }}</span>
+        <el-progress v-if="task.progress != null" :percentage="task.progress" />
+        <p v-if="task.error" class="danger-text small">{{ task.error }}</p>
+        <el-button size="small" @click="drawerTask = task.id"
+          >查看任务</el-button
+        >
+        <el-button
+          v-if="['failed', 'interrupted'].includes(task.status)"
+          size="small"
+          @click="retryFlowTask(task)"
+          >重试此步骤</el-button
+        >
+      </div>
+      <el-button
+        v-if="flowTasks.some((t) => t.status === 'cancelled')"
+        @click="clearFlow"
+        >重新开始</el-button
+      >
+    </section>
     <div
       class="publish-editor"
       :class="{ 'youtube-source': sourceMode !== 'local' }"
-      :inert="busy"
+      :inert="busy || (waiting && flow.step === 1)"
     >
-      <section class="panel compose-panel material-panel">
+      <section
+        v-if="flow.step !== 2"
+        class="panel compose-panel material-panel"
+      >
         <div class="section-heading">
           <div>
-            <span class="step-number">1</span>
-            <h2>内容来源</h2>
+            <span class="step-number">{{ flow.step }}</span>
+            <h2>{{ flow.step === 1 ? "内容来源" : "待上传视频" }}</h2>
             <span class="muted small">{{
               materials.length
                 ? `已选 ${materials.length} 条视频`
                 : "选择需要发布的视频"
             }}</span>
           </div>
-          <div v-if="sourceMode === 'local'" class="publish-source-actions">
+          <div
+            v-if="flow.step === 1 && sourceMode === 'local'"
+            class="publish-source-actions"
+          >
             <el-button
               size="small"
               type="primary"
@@ -567,7 +818,11 @@ async function assistTitle(action: "translate" | "recommend") {
             )
           "
         />
-        <div class="source-switch" aria-label="选择内容来源">
+        <div
+          v-if="flow.step === 1"
+          class="source-switch"
+          aria-label="选择内容来源"
+        >
           <button
             :class="{ active: sourceMode === 'local' }"
             :aria-pressed="sourceMode === 'local'"
@@ -611,7 +866,10 @@ async function assistTitle(action: "translate" | "recommend") {
             条视频，完成后自动加入本次发布。</span
           >
         </div>
-        <div v-if="sourceMode !== 'local'" class="youtube-source-form">
+        <div
+          v-if="flow.step === 1 && sourceMode !== 'local'"
+          class="youtube-source-form"
+        >
           <p v-if="sourceMode === 'telegram'" class="muted small">
             支持公开频道中可在网页播放的视频，下载指定消息的视频。私有频道、邀请链接及仅限客户端播放的内容暂不支持。
           </p>
@@ -638,31 +896,26 @@ async function assistTitle(action: "translate" | "recommend") {
             @click="fetchYoutubeTitle"
             >抓取并优化标题</el-button
           >
-          <div class="source-options">
-            <el-checkbox v-model="linkDraft.preprocess"
-              >发布前预处理</el-checkbox
+          <el-input
+            v-model="linkDraft.title"
+            placeholder="为这条视频写一个标题"
+            aria-label="预填发布标题"
+            maxlength="200"
+          />
+          <div v-if="recommendations.length" class="title-recommendations">
+            <span class="muted small">点击采用推荐标题，上传前仍可修改</span>
+            <button
+              v-for="suggestion in recommendations"
+              :key="suggestion"
+              type="button"
+              @click="linkDraft.title = suggestion"
             >
-            <el-checkbox
-              v-if="sourceMode === 'youtube'"
-              v-model="linkDraft.subtitles"
-              >下载可用字幕</el-checkbox
-            >
+              {{ suggestion }}
+            </button>
           </div>
           <p class="muted small">
-            {{
-              linkDraft.preprocess
-                ? "下载 → 按本次参数预处理 → 发布"
-                : linkDraft.audio_edit
-                  ? "下载 → 添加背景音乐后发布"
-                  : "下载 → 直接发布原视频"
-            }}
+            下载完成后进入预处理，上传前可以预览并设置封面。
           </p>
-          <el-button
-            v-if="linkDraft.preprocess"
-            size="small"
-            @click="processingDialog = true"
-            >配置本次预处理参数</el-button
-          >
         </div>
         <button
           v-else-if="!materials.length"
@@ -711,6 +964,7 @@ async function assistTitle(action: "translate" | "recommend") {
             <button
               class="icon-button"
               aria-label="移除此素材"
+              v-if="flow.step === 1"
               @click.stop="remove(m.id)"
             >
               <el-icon><Delete /></el-icon>
@@ -718,11 +972,56 @@ async function assistTitle(action: "translate" | "recommend") {
           </div>
         </div>
       </section>
-      <section class="panel compose-panel accounts-panel">
+      <section
+        v-if="flow.step === 2"
+        class="panel compose-panel processing-step"
+      >
+        <div class="section-heading">
+          <h2>预处理设置</h2>
+          <span class="muted small"
+            >{{ flow.inputs.length }} 条视频使用相同设置</span
+          >
+        </div>
+        <div :inert="waiting || busy">
+          <el-checkbox v-model="flow.visual">启用画面预处理</el-checkbox>
+          <el-button
+            v-if="flow.visual"
+            text
+            @click="processingConfig = { ...savedProcessingConfig }"
+            >恢复全局参数</el-button
+          >
+          <ProcessingOptions
+            v-if="flow.visual"
+            v-model="processingConfig"
+            :material-id="currentMaterial?.id"
+          />
+          <MusicEditor
+            v-model="flow.audio"
+            :material-id="currentMaterial?.id"
+            :preprocess="flow.visual"
+            :processing-config="processingConfig"
+          />
+        </div>
+        <p class="muted small">
+          处理会生成新视频，原片保留；处理成功后再从成片中选择封面。
+        </p>
+        <div v-if="flow.inputs.length > 1" class="source-options">
+          <el-button
+            v-for="(item, index) in flow.inputs"
+            :key="item.material_id"
+            size="small"
+            @click="current = item.material_id"
+            >预览视频 {{ index + 1 }}</el-button
+          >
+        </div>
+      </section>
+      <section
+        v-if="flow.step === 3"
+        class="panel compose-panel accounts-panel"
+      >
         <div class="section-heading">
           <div>
-            <span class="step-number">2</span>
-            <h2>选择账号</h2>
+            <h2>选择上传账号</h2>
             <span class="muted small"
               >已选 {{ selectedAccounts.length }} 个</span
             >
@@ -794,11 +1093,10 @@ async function assistTitle(action: "translate" | "recommend") {
           所选账号有登录失效项，请取消选择或到账号管理重新登录。
         </div>
       </section>
-      <section class="panel compose-panel copy-panel">
+      <section v-if="flow.step === 3" class="panel compose-panel copy-panel">
         <div class="section-heading">
           <div>
-            <span class="step-number">3</span>
-            <h2>编辑文案</h2>
+            <h2>封面与文案</h2>
             <span v-if="materials.length > 1" class="muted small"
               >选择素材可切换编辑</span
             >
@@ -806,26 +1104,25 @@ async function assistTitle(action: "translate" | "recommend") {
           <el-button
             size="small"
             :icon="Edit"
-            :disabled="sourceMode !== 'local' || !materials.length"
+            :disabled="!materials.length"
             @click="bulkDialog = true"
             >批量填充</el-button
           >
         </div>
         <el-form v-if="currentItem" label-position="top" class="copy-form">
-          <MusicEditor
-            v-model="currentItem.audio_edit"
-            :material-id="currentMaterial?.id"
-            :preprocess="sourceMode !== 'local' && linkDraft.preprocess"
-            :processing-config="processingConfig"
-            :show-batch="sourceMode === 'local' && materials.length > 1"
-            @apply-all="
-              (value: AudioEdit | null) => {
-                draft.items = draft.items.map((item) => ({
-                  ...item,
-                  audio_edit: value ? { ...value } : null,
-                }));
-              }
-            " />
+          <CoverPicker
+            v-if="currentMaterial && currentUploadItem"
+            :key="currentMaterial.id"
+            v-model="currentUploadItem.cover_id"
+            :material-id="currentMaterial.id"
+            :show-crops="selectedAccounts.some((a) => a.type === 3)"
+            @busy="coverBusy = $event" />
+          <p
+            v-if="includesTencent && draft.items.some((i) => i.cover_id)"
+            class="danger-text small"
+          >
+            视频号暂不支持自定义封面。请使用平台默认封面，或取消视频号账号。
+          </p>
           <div class="title-tools">
             <span class="muted small">标题助手</span>
             <el-button
@@ -958,11 +1255,9 @@ async function assistTitle(action: "translate" | "recommend") {
         <div class="section-heading">
           <h2>视频预览</h2>
           <span class="muted small">{{
-            sourceMode !== "local"
-              ? "链接视频"
-              : materials.length
-                ? `${materials.findIndex((m) => m.id === current) + 1} / ${materials.length}`
-                : "未选择"
+            materials.length
+              ? `${materials.findIndex((m) => m.id === current) + 1} / ${materials.length}`
+              : "未选择"
           }}</span>
         </div>
         <div class="preview-stage">
@@ -1001,13 +1296,11 @@ async function assistTitle(action: "translate" | "recommend") {
           }}</span>
         </div>
       </section>
-      <section class="panel summary-panel">
+      <section v-if="flow.step === 3" class="panel summary-panel">
         <h2>发布摘要</h2>
         <dl>
           <dt>发布方式</dt>
-          <dd>
-            {{ sourceMode !== "local" ? "下载后自动发布" : "立即发布" }}
-          </dd>
+          <dd>确认后上传发布</dd>
           <dt>视频来源</dt>
           <dd>
             {{
@@ -1018,13 +1311,13 @@ async function assistTitle(action: "translate" | "recommend") {
           </dd>
           <dt v-if="sourceMode !== 'local'">预处理</dt>
           <dd v-if="sourceMode !== 'local'">
-            {{ linkDraft.preprocess ? "已开启" : "已跳过" }}
+            {{ flow.visual ? "已完成" : "已跳过" }}
           </dd>
           <dt>背景音乐</dt>
           <dd>
             {{
-              currentItem?.audio_edit
-                ? currentItem.audio_edit.mode === "mix"
+              flow.audio
+                ? flow.audio.mode === "mix"
                   ? "混合原声"
                   : "替换原声"
                 : "未添加"
@@ -1038,75 +1331,92 @@ async function assistTitle(action: "translate" | "recommend") {
           </dd>
         </dl>
         <div class="summary-note">
-          {{
-            sourceMode !== "local"
-              ? linkDraft.preprocess
-                ? "下载与预处理成功后自动发布到所选账号，进度可在发布记录中查看。"
-                : linkDraft.audio_edit
-                  ? "下载并完成配乐后发布，原视频保留。"
-                  : "下载成功后直接发布原视频，进度可在发布记录中查看。"
-              : "配乐素材加工完成后发布，多账号共用成品；进度可在发布记录中查看。"
-          }}
+          请检查成片和封面，确认后点击“上传发布”。多账号共用成片，每条视频保留自己的封面。
         </div>
       </section>
     </aside>
     <div class="publish-footer">
       <div>
-        <strong>{{ expected }} 条发布任务</strong
-        ><span class="muted small"
-          >{{ videoCount }} 条视频 · {{ selectedAccounts.length }} 个账号</span
-        >
+        <strong>{{
+          flow.step === 3
+            ? `${expected} 条发布任务`
+            : `第 ${flow.step} 步 / 共 3 步`
+        }}</strong><span class="muted small">{{
+          flow.step === 3
+            ? `${videoCount} 条视频 · ${selectedAccounts.length} 个账号`
+            : "下载 → 预处理 → 上传"
+        }}</span>
       </div>
       <div>
         <el-button
           text
           :disabled="
+            busy ||
             importing ||
-            (sourceMode === 'local' ? !materials.length : !linkDraft.url)
+            coverBusy ||
+            (waiting && !flowTasks.length) ||
+            flowTasks.some((t) => ['queued', 'running'].includes(t.status))
           "
-          @click="
-            confirm('清空尚未提交的素材、文案和账号选择？', '清空草稿').then(
-              (ok) => {
-                if (ok) {
-                  if (sourceMode !== 'local')
-                    linkDraft = restoreYouTubeDraft(null);
-                  else {
-                    draft = emptyDraft();
-                    materials = [];
-                    current = null;
-                  }
-                }
-              },
-            )
-          "
+          @click="clearFlow"
           >清空草稿</el-button
-        ><el-button
-          type="primary"
-          size="large"
-          :icon="Promotion"
-          :disabled="!canSubmit"
-          :loading="busy"
-          @click="submit"
-          >{{ sourceMode !== "local" ? "下载并发布" : "开始发布" }}</el-button
         >
+        <template v-if="flow.step === 1">
+          <el-button
+            type="primary"
+            size="large"
+            :loading="busy || importing"
+            :disabled="
+              initializing ||
+              waiting ||
+              !!titleBusy ||
+              (sourceMode === 'local' ? !materials.length : !validLinkUrl)
+            "
+            @click="startSource"
+            >{{
+              sourceMode === "local" ? "下一步：预处理" : "开始下载"
+            }}</el-button
+          >
+        </template>
+        <template v-else-if="flow.step === 2">
+          <el-button :disabled="busy || waiting" @click="flow.step = 1"
+            >上一步：内容来源</el-button
+          >
+          <el-button
+            type="primary"
+            size="large"
+            :loading="busy"
+            :disabled="
+              initializing ||
+              !flow.inputs.length ||
+              (waiting && flow.jobs.length >= flow.inputs.length)
+            "
+            @click="processVideos"
+            >{{
+              waiting
+                ? "继续提交预处理"
+                : flow.visual || flow.audio
+                  ? "开始预处理"
+                  : "跳过预处理，进入上传"
+            }}</el-button
+          >
+        </template>
+        <template v-else>
+          <el-button :disabled="busy || coverBusy" @click="backToProcessing"
+            >上一步：预处理</el-button
+          >
+          <el-button
+            type="primary"
+            size="large"
+            :icon="Promotion"
+            :disabled="!canSubmit"
+            :loading="busy"
+            @click="submit"
+            >上传发布</el-button
+          >
+        </template>
       </div>
     </div>
   </div>
-  <el-dialog
-    v-model="processingDialog"
-    title="本次预处理参数"
-    width="min(680px, 94vw)"
-  >
-    <ProcessingOptions v-model="processingConfig" />
-    <template #footer>
-      <el-button @click="processingConfig = { ...savedProcessingConfig }"
-        >恢复全局参数</el-button
-      >
-      <el-button type="primary" @click="processingDialog = false"
-        >完成配置</el-button
-      >
-    </template>
-  </el-dialog>
   <el-dialog
     v-model="picker"
     title="选择视频素材"
@@ -1155,6 +1465,113 @@ async function assistTitle(action: "translate" | "recommend") {
 </template>
 
 <style scoped>
+.workflow-layout {
+  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-rows: auto;
+  grid-auto-rows: auto;
+  align-content: start;
+  align-items: start;
+  overflow-y: auto;
+  padding-bottom: 100px;
+}
+.workflow-layout .publish-editor {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1;
+  grid-row: auto;
+  min-width: 0;
+  overflow: visible;
+}
+.workflow-layout .compose-panel {
+  grid-column: auto;
+  grid-row: auto;
+  overflow: visible;
+  flex: none;
+}
+.workflow-layout .copy-form {
+  overflow: visible;
+  flex: none;
+}
+.workflow-layout .selected-materials {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.workflow-layout .publish-preview {
+  grid-column: 2;
+  grid-row: auto;
+  overflow: visible;
+}
+.workflow-layout .publish-footer {
+  position: fixed;
+  left: var(--sidebar-width);
+  right: 0;
+  bottom: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  z-index: 15;
+}
+.workflow-layout .publish-footer > div {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 780px) {
+  .workflow-layout {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  .workflow-layout > * {
+    width: 100%;
+    min-width: 0;
+  }
+  .workflow-layout .publish-preview {
+    display: flex;
+    flex-direction: column;
+  }
+  .workflow-layout .publish-footer {
+    left: 68px;
+    right: 0;
+    width: auto;
+    padding: 8px 10px;
+  }
+  .workflow-layout .publish-footer > div:first-child {
+    display: none;
+  }
+  .workflow-layout .publish-footer > div:last-child {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .workflow-layout .publish-footer .el-button {
+    margin-left: 0;
+  }
+  .workflow-layout .publish-footer .el-button--large {
+    padding: 0 12px;
+  }
+  .workflow-heading :deep(.el-step__description) {
+    display: none;
+  }
+}
+.workflow-heading,
+.workflow-status {
+  grid-column: 1 / -1;
+}
+.workflow-heading {
+  padding: 14px 0 24px;
+}
+.workflow-status {
+  padding: 20px;
+}
+.workflow-task {
+  padding: 8px 0;
+  border-bottom: 1px solid #eef0f4;
+}
+.processing-step {
+  padding: 22px;
+}
+.processing-step :deep(.processing-options) {
+  margin-top: 18px;
+}
+
 .material-panel > .section-heading {
   flex-wrap: wrap;
 }

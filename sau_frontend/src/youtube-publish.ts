@@ -66,9 +66,8 @@ export function restoreYouTubeDraft(raw: string | null): YouTubePublishDraft {
             .filter((tag: unknown): tag is string => typeof tag === "string")
             .slice(0, 20)
         : [],
-      // Old drafts stored the former default true, without an explicit opt-in.
-      subtitles:
-        value.subtitlePreferenceVersion === 1 && value.subtitles === true,
+      // Subtitle downloading is disabled, including in previously saved drafts.
+      subtitles: false,
       preprocess: value.preprocess === true,
       audio_edit:
         value.audio_edit && Number.isInteger(value.audio_edit.audio_id)

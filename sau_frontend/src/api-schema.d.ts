@@ -247,6 +247,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/materials/{material_id}/covers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create Cover */
+    post: operations["create_cover_api_v2_materials__material_id__covers_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/materials/{material_id}/covers/{cover_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Cover Image */
+    get: operations["cover_image_api_v2_materials__material_id__covers__cover_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/materials/{material_id}/preview": {
     parameters: {
       query?: never;
@@ -890,6 +924,8 @@ export interface components {
        */
       preprocess: boolean;
       audio_edit: components["schemas"]["AudioEdit"];
+      /** Workflow */
+      workflow?: "publish" | null;
     };
     /** AudioRename */
     AudioRename: {
@@ -954,6 +990,22 @@ export interface components {
       /** Cookies */
       cookies: components["schemas"]["BrowserCookie"][];
     };
+    /** CoverInput */
+    CoverInput: {
+      /** Time */
+      time: number;
+    };
+    /** CoverResult */
+    CoverResult: {
+      /** Id */
+      id: string;
+      /** Material Id */
+      material_id: number;
+      /** Time */
+      time: number;
+      /** Duration */
+      duration: number;
+    };
     /** DownloadInput */
     DownloadInput: {
       /** Url */
@@ -970,6 +1022,8 @@ export interface components {
         [key: string]: unknown;
       } | null;
       audio_edit?: components["schemas"]["AudioEdit"] | null;
+      /** Workflow */
+      workflow?: "publish" | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -1076,6 +1130,8 @@ export interface components {
        */
       preprocess: boolean;
       audio_edit?: components["schemas"]["AudioEdit"] | null;
+      /** Workflow */
+      workflow?: "publish" | null;
     };
     /** ProcessingPreviewInput */
     ProcessingPreviewInput: {
@@ -1109,6 +1165,8 @@ export interface components {
       /** Tags */
       tags?: string[];
       audio_edit?: components["schemas"]["AudioEdit"] | null;
+      /** Cover Id */
+      cover_id?: string | null;
     };
     /** SettingsInput */
     SettingsInput: {
@@ -1224,6 +1282,8 @@ export interface components {
         [key: string]: unknown;
       } | null;
       audio_edit?: components["schemas"]["AudioEdit"] | null;
+      /** Workflow */
+      workflow?: "publish" | null;
       /** Request Key */
       request_key: string;
       /**
@@ -1325,6 +1385,8 @@ export interface components {
         [key: string]: unknown;
       } | null;
       audio_edit?: components["schemas"]["AudioEdit"] | null;
+      /** Workflow */
+      workflow?: "publish" | null;
       /** Request Key */
       request_key: string;
       /**
@@ -1887,6 +1949,75 @@ export interface operations {
       header?: never;
       path: {
         material_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_cover_api_v2_materials__material_id__covers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        material_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CoverInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CoverResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cover_image_api_v2_materials__material_id__covers__cover_id__get: {
+    parameters: {
+      query?: {
+        variant?: string;
+      };
+      header?: never;
+      path: {
+        material_id: number;
+        cover_id: string;
       };
       cookie?: never;
     };

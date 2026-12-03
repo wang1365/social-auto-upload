@@ -1,7 +1,10 @@
 import pytest
+from unittest.mock import Mock, patch
 
 from myUtils.youtube_downloader import diagnose_download_error
-from tests.test_web import client
+from sau_core import services
+from sau_web.worker import Worker
+from tests.test_web import client, material
 
 
 SUBTITLE_429 = "ERROR: Unable to download video subtitles for 'zh-Hans': HTTP Error 429: Too Many Requests"
@@ -40,10 +43,10 @@ def test_error_details_do_not_expose_proxy_credentials_or_tokens():
     assert "private-secret" not in headers["detail"] and "private-cookie" not in headers["detail"]
 
 
-@pytest.mark.parametrize("path", ["/api/v2/downloads", "/api/v2/youtube/downloads"])
-def test_web_downloads_default_to_no_subtitles_but_allow_explicit_opt_in(client, path):
-    body = {"url": "https://youtu.be/dQw4w9WgXcQ"}
-    if "youtube/downloads" in path:
+@pytest.mark.parametrize("path", ["/api/v2/downloads", "/api/v2/youtube/downloads", "/api/v2/telegram/downloads"])
+def test_web_downloads_disable_subtitles_even_for_older_clients(client, path):
+    body = {"url": "https://t.me/example/123" if "telegram" in path else "https://youtu.be/dQw4w9WgXcQ"}
+    if path != "/api/v2/downloads":
         body["request_key"] = "default-subtitles-key"
     first = client.post(path, json=body)
     assert first.status_code == 202, first.text
@@ -51,7 +54,32 @@ def test_web_downloads_default_to_no_subtitles_but_allow_explicit_opt_in(client,
     body.update(subtitles=True, **({"request_key": "explicit-subtitles-key"} if "request_key" in body else {}))
     second = client.post(path, json=body)
     assert second.status_code == 202, second.text
-    assert client.app_store.get(second.json()["id"])["payload"]["subtitles"] is True
+    assert client.app_store.get(second.json()["id"])["payload"]["subtitles"] is False
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_previously_queued_tasks_and_retries_never_request_subtitles(client, retry):
+    media = material(client)
+    task_id = client.app_store.create("download", "旧任务", {
+        "url": "https://youtu.be/dQw4w9WgXcQ", "subtitles": True,
+    })
+    if retry:
+        client.app_store.update(task_id, status="failed")
+        response = client.post(f"/api/v2/tasks/{task_id}/retry")
+        assert response.status_code == 202, response.text
+        task_id = response.json()["id"]
+        assert client.app_store.get(task_id)["payload"]["subtitles"] is False
+    assert client.app_store.claim(task_id)
+    download = Mock()
+    download.create_youtube_download_task.return_value = "internal-task"
+    download.get_youtube_task.return_value = {"status": "success", "materialId": media["id"]}
+    with patch.object(services, "DownloadService", return_value=download):
+        Worker(client.runtime_home, task_id).download()
+    download.create_youtube_download_task.assert_called_once_with(
+        "https://youtu.be/dQw4w9WgXcQ", False, background=False,
+    )
+    assert download._process_youtube_download.call_args.args[2] is False
+    assert client.app_store.get(task_id)["status"] == "succeeded"
 
 
 def test_existing_history_is_explained_without_changing_payload_or_retry_state(client):

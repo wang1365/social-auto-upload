@@ -156,8 +156,8 @@ def diagnose_download_error(error: Exception) -> dict:
              else "读取视频信息" if "webpage" in lower or "metadata" in lower
              else "音视频合并" if "merge" in lower or "ffmpeg" in lower else "下载视频")
     suggestions = {
-        "subtitle_rate_limited": ["稍后再试，避免连续重试字幕请求。", "如暂时不需要字幕，可在新建发布或下载时取消“下载可用字幕”后重新提交。"],
-        "subtitle_download_failed": ["查看下方原始错误中的语言和状态码。", "确认字幕可访问；可稍后重试，或取消下载字幕后重新提交。"],
+        "subtitle_rate_limited": ["这是历史字幕限流错误，字幕下载现已禁用。", "重启更新后的程序，再重试任务；重试时仅下载视频，不再请求字幕。"],
+        "subtitle_download_failed": ["查看下方原始错误中的语言和状态码。", "字幕下载现已禁用，重启更新后的程序再重试任务。"],
         "rate_limited": ["稍后再试，减少同一出口的并发下载和连续重试。", "检查下载代理是否被多个任务共用。"],
         "download_forbidden": ["确认视频在浏览器中可访问，并重新导入 YouTube 登录凭据。", "检查下载代理的访问情况后重新提交，获取新的下载地址。"],
         "youtube_login_required": ["在日常浏览器中确认可以访问该视频，再从设置重新导入 YouTube 登录凭据。"],
@@ -342,17 +342,10 @@ def download_video(
             extractor_retries=3,
             sleep_interval_requests=1,
             progress_hooks=[progress_hook],
+            # The legacy download_subtitles argument is accepted but disabled.
+            writesubtitles=False,
+            writeautomaticsub=False,
         )
-        if download_subtitles:
-            options.update(
-                {
-                    "writesubtitles": True,
-                    "writeautomaticsub": True,
-                    # Avoid requesting every language track (can trigger 429 on Shorts).
-                    "subtitleslangs": ["zh-Hans", "zh-CN", "zh", "en-US", "en-GB", "en", "-live_chat"],
-                    "subtitlesformat": "srt/vtt/best",
-                }
-            )
 
         ytdlp_logger.info("开始下载视频: %s", url)
         ytdlp_logger.info("yt-dlp 配置参数: %s", options)
@@ -382,57 +375,7 @@ def download_video(
     if final_path.stat().st_size == 0:
         raise DownloadError("downloaded file is empty")
 
-    subtitle_path = None
-    if isinstance(result, dict):
-        requested_subtitles = result.get("requested_subtitles") or {}
-        for subtitle in requested_subtitles.values():
-            if isinstance(subtitle, dict):
-                filepath = subtitle.get("filepath")
-                if filepath:
-                    candidate = Path(filepath)
-                    if candidate.exists():
-                        subtitle_path = candidate
-                        break
-
-    # If subtitle is still missing, download only one best available subtitle track.
-    if download_subtitles and subtitle_path is None and isinstance(result, dict):
-        subtitles_dict = result.get("subtitles") or {}
-        auto_subtitles_dict = result.get("automatic_captions") or {}
-        available_languages = list(dict.fromkeys([*subtitles_dict.keys(), *auto_subtitles_dict.keys()]))
-        selected_lang = pick_best_subtitle_language(available_languages)
-        if selected_lang:
-            subtitle_only_options = build_ytdlp_options(
-                proxy,
-                cookiefile=cookiefile,
-                quiet=True,
-                no_warnings=True,
-                skip_download=True,
-                noplaylist=True,
-                outtmpl=template,
-                writesubtitles=True,
-                writeautomaticsub=True,
-                subtitleslangs=[selected_lang, "-live_chat"],
-                subtitlesformat="srt/vtt/best",
-                retries=5,
-                fragment_retries=5,
-                extractor_retries=3,
-                sleep_interval_requests=1,
-            )
-            try:
-                with YoutubeDL(subtitle_only_options) as ydl:
-                    ydl.extract_info(url, download=True)
-            except DownloadError:
-                pass
-
-    if subtitle_path is None:
-        subtitle_candidates = sorted(
-            [path for path in output_dir.glob(f"{filename_stem}*") if path.suffix.lower() in {".srt", ".vtt", ".ass", ".ttml", ".sbv"}],
-            key=lambda path: (0 if path.suffix.lower() == ".srt" else 1, -path.stat().st_mtime),
-        )
-        if subtitle_candidates:
-            subtitle_path = subtitle_candidates[0]
-
-    return final_path, subtitle_path
+    return final_path, None
 
 
 def embed_subtitle_into_video(video_path: Path, subtitle_path: Path) -> Path:
