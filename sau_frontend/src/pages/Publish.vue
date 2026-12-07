@@ -21,12 +21,12 @@ import {
   type Material,
   type PublishItem,
   type Task,
+  type Favorite,
 } from "../api";
 import {
   act,
   confirm,
   drawerTask,
-  platformLetters,
   platformNames,
   previewMaterial,
   refresh,
@@ -43,12 +43,26 @@ import { restoreYouTubeDraft, youtubeVideoUrl } from "../youtube-publish";
 import { telegramVideoUrl } from "../telegram-publish";
 import CoverPicker from "../components/CoverPicker.vue";
 import { emptyFlow, restoreFlow } from "../publish-flow";
+import PlatformLogo from "../components/PlatformLogo.vue";
 
 const draft = ref(restoreDraft(localStorage.getItem("sau-publish-draft-v2")));
 const flow = ref(restoreFlow(localStorage.getItem("sau-publish-flow-v1")));
+const publishMode = ref(
+  localStorage.getItem("sau-publish-mode") === "automatic"
+    ? "automatic"
+    : "staged",
+);
+const oneStep = computed(
+  () =>
+    publishMode.value === "automatic" &&
+    sourceMode.value !== "local" &&
+    flow.value.step === 1,
+);
+watch(publishMode, (value) => localStorage.setItem("sau-publish-mode", value));
 const flowTasks = ref<Task[]>([]);
 const flowError = ref("");
 const coverBusy = ref(false);
+const processingOpen = ref(false);
 const waiting = computed(
   () => !!flow.value.download || flow.value.jobs.length > 0,
 );
@@ -178,7 +192,9 @@ const currentUploadItem = computed(() =>
   draft.value.items.find((item) => item.material_id === current.value),
 );
 const accounts = computed(() =>
-  state.accounts.filter((a) => !platform.value || a.type === platform.value),
+  state.accounts
+    .filter((a) => !platform.value || a.type === platform.value)
+    .sort((a, b) => Number(b.status === 1) - Number(a.status === 1)),
 );
 const selectedAccounts = computed(() =>
   state.accounts.filter((a) => draft.value.account_ids.includes(a.id)),
@@ -214,6 +230,19 @@ const canSubmit = computed(
     draft.value.items.every((i) => i.title.trim()) &&
     !(includesTencent.value && draft.value.items.some((i) => i.cover_id)) &&
     !titleBusy.value &&
+    selectedAccounts.value.every((a) => a.status === 1),
+);
+const canAutoSubmit = computed(
+  () =>
+    oneStep.value &&
+    !busy.value &&
+    !waiting.value &&
+    !initializing.value &&
+    !importing.value &&
+    !titleBusy.value &&
+    !!validLinkUrl.value &&
+    !!linkDraft.value.title.trim() &&
+    selectedAccounts.value.length > 0 &&
     selectedAccounts.value.every((a) => a.status === 1),
 );
 const onlyTencent = computed(
@@ -297,6 +326,37 @@ onMounted(async () => {
           : { ...settings.videoProcessing };
     } catch {
       processingConfig.value = { ...settings.videoProcessing };
+    }
+    if (route.query.favorite) {
+      const favorite = await api<Favorite>(
+        `/favorites/${Number(route.query.favorite)}`,
+      );
+      if (favorite.source === "other") {
+        ElMessage.warning("此收藏暂不支持自动下载发布，请先导入本地视频");
+      } else if (waiting.value) {
+        ElMessage.warning(
+          "当前分步流程尚未结束，请先完成或清空该流程，再从收藏发起发布",
+        );
+      } else if (
+        !(draft.value.items.length || linkDraft.value.url.trim()) ||
+        (await confirm(
+          "用收藏视频替换当前未提交的发布草稿？已创建的任务不受影响。",
+          "切换收藏视频",
+        ))
+      ) {
+        flow.value = emptyFlow();
+        flowTasks.value = [];
+        draft.value.items = [];
+        materials.value = [];
+        current.value = null;
+        sourceMode.value = favorite.source as "youtube" | "telegram";
+        linkDraft.value = restoreYouTubeDraft(null);
+        linkDraft.value.url = favorite.url;
+        linkDraft.value.title = favorite.title;
+      }
+      await router.replace({
+        query: { ...route.query, favorite: undefined, tab: undefined },
+      });
     }
   });
   initializing.value = false;
@@ -640,6 +700,69 @@ async function submit() {
   }
 }
 
+async function submitAutomatic() {
+  if (!canAutoSubmit.value) return;
+  if (
+    !(await confirm(
+      `下载完成${flow.value.visual || flow.value.audio ? "并预处理成功" : ""}后，将自动上传至 ${selectedAccounts.value.length} 个账号。请确认文案和账号。`,
+      "确认一步下载并上传",
+    ))
+  )
+    return;
+  busy.value = true;
+  try {
+    const body = {
+      url: validLinkUrl.value,
+      title: linkDraft.value.title.trim(),
+      description: linkDraft.value.description,
+      tags: [...linkDraft.value.tags],
+      account_ids: [...draft.value.account_ids],
+      preprocess: flow.value.visual,
+      processing_config: flow.value.visual
+        ? { ...processingConfig.value }
+        : undefined,
+      audio_edit: flow.value.audio,
+      subtitles: false,
+      workflow: "publish",
+    };
+    const content = JSON.stringify([sourceMode.value, body]);
+    let key = crypto.randomUUID();
+    try {
+      const prior = JSON.parse(
+        localStorage.getItem("sau-publish-auto-request") || "null",
+      );
+      if (prior?.content === content && typeof prior.key === "string")
+        key = prior.key;
+    } catch {
+      /* Discard a damaged request cache. */
+    }
+    localStorage.setItem(
+      "sau-publish-auto-request",
+      JSON.stringify({ key, content }),
+    );
+    await post<{ id: string }>(`/${sourceMode.value}/downloads`, {
+      ...body,
+      request_key: key,
+    });
+    localStorage.removeItem("sau-publish-auto-request");
+    linkDraft.value = restoreYouTubeDraft(null);
+    draft.value = emptyDraft();
+    flow.value = emptyFlow();
+    flowTasks.value = [];
+    materials.value = [];
+    current.value = null;
+    activeTab.value = "history";
+    ElMessage.success(
+      "已创建下载任务，完成后自动上传发布，可在发布记录中查看进度",
+    );
+    await refresh();
+  } catch (error) {
+    ElMessage.error((error as Error).message);
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function fetchYoutubeTitle() {
   if (!validLinkUrl.value || titleBusy.value) return;
   const generation = ++titleGeneration;
@@ -725,9 +848,31 @@ async function assistTitle(action: "translate" | "recommend") {
   <section v-if="activeTab === 'history'" class="panel">
     <TaskTable :tasks="publishTasks" />
   </section>
-  <div v-else class="publish-layout workflow-layout">
+  <div
+    v-else
+    class="publish-layout workflow-layout"
+    :class="{ 'automatic-layout': oneStep }"
+  >
     <div class="workflow-heading">
-      <el-steps :active="flow.step - 1" finish-status="success" align-center>
+      <el-radio-group
+        v-if="sourceMode !== 'local'"
+        v-model="publishMode"
+        aria-label="发布方式"
+        :disabled="busy || waiting || initializing || flow.step !== 1"
+        class="publish-mode-switch"
+      >
+        <el-radio-button value="staged">分步发布</el-radio-button>
+        <el-radio-button value="automatic">一步下载并上传</el-radio-button>
+      </el-radio-group>
+      <p v-if="oneStep" class="muted small">
+        下载及预处理完成后自动发布；选帧封面请用分步发布。
+      </p>
+      <el-steps
+        v-else
+        :active="flow.step - 1"
+        finish-status="success"
+        align-center
+      >
         <el-step title="1. 下载" description="下载视频或选择本地素材" />
         <el-step title="2. 预处理" description="配置画面和配乐，预览成片" />
         <el-step title="3. 上传" description="选择封面、文案和账号" />
@@ -873,36 +1018,42 @@ async function assistTitle(action: "translate" | "recommend") {
           <p v-if="sourceMode === 'telegram'" class="muted small">
             支持公开频道中可在网页播放的视频，下载指定消息的视频。私有频道、邀请链接及仅限客户端播放的内容暂不支持。
           </p>
-          <el-input
-            id="youtube-publish-url"
-            :aria-label="`${linkName} 视频链接`"
-            v-model="linkDraft.url"
-            :placeholder="
-              sourceMode === 'telegram'
-                ? 'https://t.me/频道名/消息编号'
-                : '粘贴 YouTube 视频或 Shorts 链接'
-            "
-          />
+          <div class="link-input-row">
+            <el-input
+              id="youtube-publish-url"
+              :aria-label="`${linkName} 视频链接`"
+              v-model="linkDraft.url"
+              :placeholder="
+                sourceMode === 'telegram'
+                  ? 'https://t.me/频道名/消息编号'
+                  : '粘贴 YouTube 视频或 Shorts 链接'
+              "
+            />
+            <el-button
+              type="primary"
+              plain
+              :loading="titleBusy === 'fetch'"
+              :disabled="!validLinkUrl || !!titleBusy"
+              @click="fetchYoutubeTitle"
+              >抓取并优化标题</el-button
+            >
+          </div>
           <span v-if="linkDraft.url && !validLinkUrl" class="danger-text small"
             >请输入{{ linkName }}的{{
               sourceMode === "telegram" ? "公开频道消息" : "单条视频"
             }}链接</span
           >
-          <el-button
-            type="primary"
-            plain
-            :loading="titleBusy === 'fetch'"
-            :disabled="!validLinkUrl || !!titleBusy"
-            @click="fetchYoutubeTitle"
-            >抓取并优化标题</el-button
-          >
           <el-input
+            v-if="!oneStep"
             v-model="linkDraft.title"
             placeholder="为这条视频写一个标题"
             aria-label="预填发布标题"
             maxlength="200"
           />
-          <div v-if="recommendations.length" class="title-recommendations">
+          <div
+            v-if="!oneStep && recommendations.length"
+            class="title-recommendations"
+          >
             <span class="muted small">点击采用推荐标题，上传前仍可修改</span>
             <button
               v-for="suggestion in recommendations"
@@ -913,7 +1064,7 @@ async function assistTitle(action: "translate" | "recommend") {
               {{ suggestion }}
             </button>
           </div>
-          <p class="muted small">
+          <p v-if="!oneStep" class="muted small">
             下载完成后进入预处理，上传前可以预览并设置封面。
           </p>
         </div>
@@ -973,36 +1124,53 @@ async function assistTitle(action: "translate" | "recommend") {
         </div>
       </section>
       <section
-        v-if="flow.step === 2"
+        v-if="flow.step === 2 || oneStep"
         class="panel compose-panel processing-step"
       >
         <div class="section-heading">
           <h2>预处理设置</h2>
-          <span class="muted small"
-            >{{ flow.inputs.length }} 条视频使用相同设置</span
-          >
+          <span class="muted small">{{
+            oneStep
+              ? "下载后按本次设置处理"
+              : `${flow.inputs.length} 条视频使用相同设置`
+          }}</span>
         </div>
-        <div :inert="waiting || busy">
-          <el-checkbox v-model="flow.visual">启用画面预处理</el-checkbox>
-          <el-button
-            v-if="flow.visual"
-            text
-            @click="processingConfig = { ...savedProcessingConfig }"
-            >恢复全局参数</el-button
-          >
+        <div :inert="waiting || busy" class="processing-body">
+          <div class="processing-controls">
+            <el-checkbox v-model="flow.visual">启用画面预处理</el-checkbox>
+            <el-button
+              v-if="flow.visual && !oneStep"
+              text
+              @click="processingConfig = { ...savedProcessingConfig }"
+              >恢复全局参数</el-button
+            >
+            <el-button
+              v-if="oneStep && flow.visual"
+              size="small"
+              @click="processingOpen = true"
+              >画面参数</el-button
+            >
+            <MusicEditor
+              v-if="oneStep"
+              v-model="flow.audio"
+              :preprocess="flow.visual"
+              :processing-config="processingConfig"
+            />
+          </div>
           <ProcessingOptions
-            v-if="flow.visual"
+            v-if="flow.visual && !oneStep"
             v-model="processingConfig"
-            :material-id="currentMaterial?.id"
+            :material-id="oneStep ? undefined : currentMaterial?.id"
           />
           <MusicEditor
+            v-if="!oneStep"
             v-model="flow.audio"
-            :material-id="currentMaterial?.id"
+            :material-id="oneStep ? undefined : currentMaterial?.id"
             :preprocess="flow.visual"
             :processing-config="processingConfig"
           />
         </div>
-        <p class="muted small">
+        <p v-if="!oneStep" class="muted small">
           处理会生成新视频，原片保留；处理成功后再从成片中选择封面。
         </p>
         <div v-if="flow.inputs.length > 1" class="source-options">
@@ -1016,7 +1184,7 @@ async function assistTitle(action: "translate" | "recommend") {
         </div>
       </section>
       <section
-        v-if="flow.step === 3"
+        v-if="flow.step === 3 || oneStep"
         class="panel compose-panel accounts-panel"
       >
         <div class="section-heading">
@@ -1066,10 +1234,8 @@ async function assistTitle(action: "translate" | "recommend") {
               :disabled="a.status !== 1"
               :aria-label="a.userName"
               @click.stop
-            /><span class="platform-avatar" :class="'platform-' + a.type">{{
-              platformLetters[a.type]
-            }}</span
-            ><span class="account-option-name"
+            /><PlatformLogo :platform="a.type" /><span
+              class="account-option-name"
               ><strong>{{ a.userName }}</strong
               ><small
                 >{{ platformNames[a.type]
@@ -1093,15 +1259,19 @@ async function assistTitle(action: "translate" | "recommend") {
           所选账号有登录失效项，请取消选择或到账号管理重新登录。
         </div>
       </section>
-      <section v-if="flow.step === 3" class="panel compose-panel copy-panel">
+      <section
+        v-if="flow.step === 3 || oneStep"
+        class="panel compose-panel copy-panel"
+      >
         <div class="section-heading">
           <div>
-            <h2>封面与文案</h2>
+            <h2>{{ oneStep ? "发布文案" : "封面与文案" }}</h2>
             <span v-if="materials.length > 1" class="muted small"
               >选择素材可切换编辑</span
             >
           </div>
           <el-button
+            v-if="!oneStep"
             size="small"
             :icon="Edit"
             :disabled="!materials.length"
@@ -1111,140 +1281,150 @@ async function assistTitle(action: "translate" | "recommend") {
         </div>
         <el-form v-if="currentItem" label-position="top" class="copy-form">
           <CoverPicker
-            v-if="currentMaterial && currentUploadItem"
+            v-if="!oneStep && currentMaterial && currentUploadItem"
             :key="currentMaterial.id"
             v-model="currentUploadItem.cover_id"
             :material-id="currentMaterial.id"
             :show-crops="selectedAccounts.some((a) => a.type === 3)"
-            @busy="coverBusy = $event" />
+            @busy="coverBusy = $event"
+          />
           <p
             v-if="includesTencent && draft.items.some((i) => i.cover_id)"
             class="danger-text small"
           >
             视频号暂不支持自定义封面。请使用平台默认封面，或取消视频号账号。
           </p>
-          <div class="title-tools">
-            <span class="muted small">标题助手</span>
-            <el-button
-              size="small"
-              :loading="titleBusy === 'translate'"
-              :disabled="!currentItem.title.trim() || !!titleBusy"
-              @click="assistTitle('translate')"
-              >翻译为中文</el-button
-            >
-            <el-button
-              size="small"
-              :loading="titleBusy === 'recommend'"
-              :disabled="!currentItem.title.trim() || !!titleBusy"
-              @click="assistTitle('recommend')"
-              >AI 推荐标题</el-button
-            >
-          </div>
-          <details
-            v-if="sourceMode !== 'local' && originalTitle"
-            class="original-title"
-          >
-            <summary class="muted small" :title="originalTitle">
-              原标题 · {{ originalTitle }}
-            </summary>
-            <p>{{ originalTitle }}</p>
-            <el-button
-              size="small"
-              text
-              type="primary"
-              @click="currentItem.title = originalTitle.slice(0, 200)"
-              >使用原标题</el-button
-            >
-            <el-button
-              v-if="translatedTitle"
-              size="small"
-              text
-              type="primary"
-              @click="currentItem.title = translatedTitle.slice(0, 200)"
-              >使用中文译文</el-button
-            >
-          </details>
-          <div v-if="recommendations.length" class="title-recommendations">
-            <div class="recommendation-heading">
-              <span class="muted small">{{
-                recommendationsCollapsed
-                  ? "已采用标题，可展开重新选择"
-                  : "点击采用推荐标题"
-              }}</span>
-              <button
-                type="button"
-                class="text-link small"
-                @click="recommendationsCollapsed = !recommendationsCollapsed"
+          <div class="copy-fields">
+            <div class="copy-main">
+              <div class="title-tools">
+                <span class="muted small">标题助手</span>
+                <el-button
+                  size="small"
+                  :loading="titleBusy === 'translate'"
+                  :disabled="!currentItem.title.trim() || !!titleBusy"
+                  @click="assistTitle('translate')"
+                  >翻译为中文</el-button
+                >
+                <el-button
+                  size="small"
+                  :loading="titleBusy === 'recommend'"
+                  :disabled="!currentItem.title.trim() || !!titleBusy"
+                  @click="assistTitle('recommend')"
+                  >AI 推荐标题</el-button
+                >
+              </div>
+              <details
+                v-if="sourceMode !== 'local' && originalTitle"
+                class="original-title"
               >
-                {{ recommendationsCollapsed ? "展开" : "收起" }}
-              </button>
+                <summary class="muted small" :title="originalTitle">
+                  原标题 · {{ originalTitle }}
+                </summary>
+                <p>{{ originalTitle }}</p>
+                <el-button
+                  size="small"
+                  text
+                  type="primary"
+                  @click="currentItem.title = originalTitle.slice(0, 200)"
+                  >使用原标题</el-button
+                >
+                <el-button
+                  v-if="translatedTitle"
+                  size="small"
+                  text
+                  type="primary"
+                  @click="currentItem.title = translatedTitle.slice(0, 200)"
+                  >使用中文译文</el-button
+                >
+              </details>
+              <div v-if="recommendations.length" class="title-recommendations">
+                <div class="recommendation-heading">
+                  <span class="muted small">{{
+                    recommendationsCollapsed
+                      ? "已采用标题，可展开重新选择"
+                      : "点击采用推荐标题"
+                  }}</span>
+                  <button
+                    type="button"
+                    class="text-link small"
+                    @click="
+                      recommendationsCollapsed = !recommendationsCollapsed
+                    "
+                  >
+                    {{ recommendationsCollapsed ? "展开" : "收起" }}
+                  </button>
+                </div>
+                <template v-if="!recommendationsCollapsed"
+                  ><button
+                    v-for="(suggestion, index) in recommendations"
+                    :key="suggestion"
+                    type="button"
+                    @click="
+                      currentItem.title = suggestion;
+                      recommendationsCollapsed = true;
+                    "
+                  >
+                    <span>{{ index + 1 }}</span>{{ suggestion }}
+                  </button></template
+                >
+              </div>
+              <div v-if="titleWarning" class="title-warning small">
+                {{ titleWarning }}
+                <router-link to="/settings">模型设置</router-link>
+              </div>
+              <el-form-item label="发布标题" required
+                ><el-input
+                  v-model="currentItem.title"
+                  maxlength="200"
+                  show-word-limit
+                  placeholder="为这条视频写一个标题" /></el-form-item
+              ><el-form-item v-if="!onlyTencent" label="正文描述"
+                ><el-input
+                  v-model="currentItem.description"
+                  type="textarea"
+                  :rows="2"
+                  maxlength="5000"
+                  placeholder="补充视频介绍，可不填写"
+              /></el-form-item>
+              <p v-if="includesTencent" class="muted small field-note">
+                视频号使用标题与话题，不单独提交正文描述。
+              </p>
             </div>
-            <template v-if="!recommendationsCollapsed"
-              ><button
-                v-for="(suggestion, index) in recommendations"
-                :key="suggestion"
-                type="button"
-                @click="
-                  currentItem.title = suggestion;
-                  recommendationsCollapsed = true;
-                "
-              >
-                <span>{{ index + 1 }}</span>{{ suggestion }}
-              </button></template
-            >
+            <div class="copy-topics">
+              <el-form-item label="话题"
+                ><div class="tags-row">
+                  <el-select
+                    v-model="currentItem.tags"
+                    multiple
+                    filterable
+                    allow-create
+                    default-first-option
+                    placeholder="输入话题后按回车，可添加多个"
+                    ><el-option
+                      v-for="tag in currentItem.tags"
+                      :key="tag"
+                      :label="tag"
+                      :value="tag" /></el-select
+                  ><el-select
+                    v-model="selectionTemplate"
+                    placeholder="使用话题模板"
+                    clearable
+                    @change="
+                      (value: string) => {
+                        if (value && currentItem)
+                          currentItem.tags = [...templateOptions[value]];
+                      }
+                    "
+                    ><el-option
+                      v-for="(_, name) in templateOptions"
+                      :key="name"
+                      :value="name"
+                      :label="name"
+                  /></el-select></div
+              ></el-form-item>
+            </div>
           </div>
-          <div v-if="titleWarning" class="title-warning small">
-            {{ titleWarning }}
-            <router-link to="/settings">模型设置</router-link>
-          </div>
-          <el-form-item label="发布标题" required
-            ><el-input
-              v-model="currentItem.title"
-              maxlength="200"
-              show-word-limit
-              placeholder="为这条视频写一个标题" /></el-form-item
-          ><el-form-item v-if="!onlyTencent" label="正文描述"
-            ><el-input
-              v-model="currentItem.description"
-              type="textarea"
-              :rows="3"
-              maxlength="5000"
-              placeholder="补充视频介绍，可不填写"
-          /></el-form-item>
-          <p v-if="includesTencent" class="muted small field-note">
-            视频号使用标题与话题，不单独提交正文描述。
-          </p>
-          <el-form-item label="话题"
-            ><div class="tags-row">
-              <el-select
-                v-model="currentItem.tags"
-                multiple
-                filterable
-                allow-create
-                default-first-option
-                placeholder="输入话题后按回车，可添加多个"
-                ><el-option
-                  v-for="tag in currentItem.tags"
-                  :key="tag"
-                  :label="tag"
-                  :value="tag" /></el-select
-              ><el-select
-                v-model="selectionTemplate"
-                placeholder="使用话题模板"
-                clearable
-                @change="
-                  (value: string) => {
-                    if (value && currentItem)
-                      currentItem.tags = [...templateOptions[value]];
-                  }
-                "
-                ><el-option
-                  v-for="(_, name) in templateOptions"
-                  :key="name"
-                  :value="name"
-                  :label="name"
-              /></el-select></div></el-form-item
-        ></el-form>
+        </el-form>
         <div v-else class="inline-empty">
           选择素材后，在这里编辑标题、正文与话题。
         </div>
@@ -1296,11 +1476,11 @@ async function assistTitle(action: "translate" | "recommend") {
           }}</span>
         </div>
       </section>
-      <section v-if="flow.step === 3" class="panel summary-panel">
+      <section v-if="flow.step === 3 || oneStep" class="panel summary-panel">
         <h2>发布摘要</h2>
         <dl>
           <dt>发布方式</dt>
-          <dd>确认后上传发布</dd>
+          <dd>{{ oneStep ? "一步下载并上传" : "确认后上传发布" }}</dd>
           <dt>视频来源</dt>
           <dd>
             {{
@@ -1311,7 +1491,15 @@ async function assistTitle(action: "translate" | "recommend") {
           </dd>
           <dt v-if="sourceMode !== 'local'">预处理</dt>
           <dd v-if="sourceMode !== 'local'">
-            {{ flow.visual ? "已完成" : "已跳过" }}
+            {{
+              oneStep
+                ? flow.visual
+                  ? "下载后自动处理"
+                  : "不启用"
+                : flow.visual
+                  ? "已完成"
+                  : "已跳过"
+            }}
           </dd>
           <dt>背景音乐</dt>
           <dd>
@@ -1331,18 +1519,22 @@ async function assistTitle(action: "translate" | "recommend") {
           </dd>
         </dl>
         <div class="summary-note">
-          请检查成片和封面，确认后点击“上传发布”。多账号共用成片，每条视频保留自己的封面。
+          {{
+            oneStep
+              ? "确认后自动下载并上传至所选账号。关闭或离开页面后任务仍会继续，可在发布记录中查看。"
+              : "请检查成片和封面，确认后点击“上传发布”。多账号共用成片，每条视频保留自己的封面。"
+          }}
         </div>
       </section>
     </aside>
     <div class="publish-footer">
       <div>
         <strong>{{
-          flow.step === 3
+          flow.step === 3 || oneStep
             ? `${expected} 条发布任务`
             : `第 ${flow.step} 步 / 共 3 步`
         }}</strong><span class="muted small">{{
-          flow.step === 3
+          flow.step === 3 || oneStep
             ? `${videoCount} 条视频 · ${selectedAccounts.length} 个账号`
             : "下载 → 预处理 → 上传"
         }}</span>
@@ -1360,7 +1552,18 @@ async function assistTitle(action: "translate" | "recommend") {
           @click="clearFlow"
           >清空草稿</el-button
         >
-        <template v-if="flow.step === 1">
+        <template v-if="oneStep">
+          <el-button
+            type="primary"
+            size="large"
+            :icon="Promotion"
+            :loading="busy"
+            :disabled="!canAutoSubmit"
+            @click="submitAutomatic"
+            >下载并上传发布</el-button
+          >
+        </template>
+        <template v-else-if="flow.step === 1">
           <el-button
             type="primary"
             size="large"
@@ -1417,6 +1620,23 @@ async function assistTitle(action: "translate" | "recommend") {
       </div>
     </div>
   </div>
+  <el-drawer
+    v-model="processingOpen"
+    title="本次画面预处理"
+    size="min(680px, 96vw)"
+    append-to-body
+    destroy-on-close
+  >
+    <ProcessingOptions v-if="oneStep" v-model="processingConfig" />
+    <template #footer>
+      <el-button @click="processingConfig = { ...savedProcessingConfig }"
+        >恢复全局参数</el-button
+      >
+      <el-button type="primary" @click="processingOpen = false"
+        >完成设置</el-button
+      >
+    </template>
+  </el-drawer>
   <el-dialog
     v-model="picker"
     title="选择视频素材"
@@ -1472,15 +1692,19 @@ async function assistTitle(action: "translate" | "recommend") {
   align-content: start;
   align-items: start;
   overflow-y: auto;
-  padding-bottom: 100px;
+  padding-bottom: 54px;
+  gap: 8px;
 }
 .workflow-layout .publish-editor {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  grid-template-rows: none;
+  align-items: start;
   grid-column: 1;
   grid-row: auto;
   min-width: 0;
   overflow: visible;
+  gap: 8px;
 }
 .workflow-layout .compose-panel {
   grid-column: auto;
@@ -1488,9 +1712,189 @@ async function assistTitle(action: "translate" | "recommend") {
   overflow: visible;
   flex: none;
 }
+.workflow-layout .material-panel,
+.workflow-layout .processing-step {
+  grid-column: 1 / -1;
+}
+.workflow-layout .accounts-panel {
+  grid-column: 1;
+}
+.workflow-layout .copy-panel {
+  grid-column: 2;
+}
 .workflow-layout .copy-form {
   overflow: visible;
   flex: none;
+  padding: 8px 10px;
+}
+.workflow-layout .section-heading {
+  min-height: 30px;
+  padding: 4px 10px;
+}
+.workflow-layout .copy-form :deep(.el-form-item) {
+  margin-bottom: 8px;
+}
+.workflow-layout .copy-form :deep(.el-form-item__label) {
+  margin-bottom: 4px;
+  line-height: 18px;
+}
+.workflow-layout .title-tools {
+  margin-bottom: 4px;
+}
+.workflow-layout .accounts-panel .platform-filters {
+  margin: 4px 8px;
+}
+.workflow-layout .platform-filters button {
+  padding: 3px 6px;
+}
+.workflow-layout .account-options {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  overflow: visible;
+  padding: 0 8px 8px;
+}
+.workflow-layout .account-option {
+  min-height: 30px;
+  padding: 4px 7px;
+}
+.workflow-layout .account-option .platform-avatar {
+  width: 22px;
+  height: 22px;
+}
+.account-option.invalid :deep(.el-checkbox__inner)::after {
+  content: "×";
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  transform: none;
+  color: #a8b0bc;
+  font-size: 14px;
+  line-height: 1;
+}
+.automatic-layout .material-panel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.automatic-layout .material-panel > .section-heading {
+  border-bottom: 0;
+  background: none;
+}
+.automatic-layout .source-switch {
+  justify-self: end;
+  width: min(100%, 390px);
+  margin: 4px 8px;
+}
+.automatic-layout .source-switch button {
+  padding: 5px 10px;
+}
+.automatic-layout .youtube-source-form,
+.automatic-layout .publish-import-progress {
+  grid-column: 1 / -1;
+  padding: 4px 10px 8px;
+}
+.automatic-layout .youtube-source-form > p {
+  margin: 0;
+}
+.automatic-layout .processing-step {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 10px;
+}
+.automatic-layout .processing-step > .section-heading {
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.automatic-layout .processing-body {
+  flex: 1;
+  min-width: 0;
+}
+.automatic-layout .processing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.automatic-layout .processing-controls :deep(.el-checkbox) {
+  height: 28px;
+  margin: 0;
+}
+.automatic-layout .processing-controls :deep(.music-edit-row) {
+  flex: 1;
+  min-width: 200px;
+  padding: 0;
+  border: 0;
+}
+.workflow-layout .publish-preview {
+  gap: 8px;
+}
+.workflow-layout .preview-panel {
+  flex: none;
+}
+.workflow-layout .preview-stage {
+  max-height: 140px;
+  aspect-ratio: 16 / 9;
+  margin: 6px 8px 0;
+}
+.workflow-layout .preview-copy {
+  min-height: 0;
+  padding: 6px 10px;
+}
+.workflow-layout .preview-copy p {
+  margin: 3px 0;
+}
+.workflow-layout .summary-panel {
+  padding: 8px 10px;
+}
+.workflow-layout .summary-panel dl {
+  gap: 5px;
+  margin: 8px 0;
+}
+.link-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.link-input-row .el-input {
+  flex: 1;
+  min-width: 0;
+}
+.link-input-row .el-button {
+  flex: none;
+  margin: 0;
+}
+.copy-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr);
+  gap: 20px;
+}
+.copy-main,
+.copy-topics {
+  min-width: 0;
+}
+.copy-topics .tags-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.copy-topics .tags-row .el-select:last-child {
+  max-width: none;
+}
+@media (max-width: 1100px) {
+  .workflow-layout .publish-editor {
+    grid-template-columns: 195px minmax(0, 1fr);
+  }
+  .copy-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 .workflow-layout .selected-materials {
   max-height: 240px;
@@ -1509,12 +1913,25 @@ async function assistTitle(action: "translate" | "recommend") {
   flex-wrap: wrap;
   gap: 8px;
   z-index: 15;
+  padding: 6px 14px;
 }
 .workflow-layout .publish-footer > div {
   flex-wrap: wrap;
   gap: 8px;
 }
 @media (max-width: 780px) {
+  .workflow-layout .publish-editor {
+    display: flex;
+    flex-direction: column;
+  }
+  .automatic-layout .material-panel {
+    display: flex;
+    align-items: stretch;
+  }
+  .automatic-layout .source-switch {
+    width: auto;
+    align-self: stretch;
+  }
   .workflow-layout {
     display: flex;
     flex-direction: column;
@@ -1556,7 +1973,18 @@ async function assistTitle(action: "translate" | "recommend") {
   grid-column: 1 / -1;
 }
 .workflow-heading {
-  padding: 14px 0 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 0 0 4px;
+}
+.workflow-heading > p {
+  margin: 0;
+}
+.workflow-heading :deep(.el-steps) {
+  flex: 1;
+  min-width: min(100%, 420px);
 }
 .workflow-status {
   padding: 20px;

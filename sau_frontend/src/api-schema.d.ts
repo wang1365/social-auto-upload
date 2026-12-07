@@ -4,6 +4,60 @@
  */
 
 export interface paths {
+  "/api/v2/favorites": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Favorites */
+    get: operations["favorites_api_v2_favorites_get"];
+    put?: never;
+    /** Add Favorite */
+    post: operations["add_favorite_api_v2_favorites_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/favorites/{favorite_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Favorite */
+    get: operations["favorite_api_v2_favorites__favorite_id__get"];
+    /** Edit Favorite */
+    put: operations["edit_favorite_api_v2_favorites__favorite_id__put"];
+    post?: never;
+    /** Remove Favorite */
+    delete: operations["remove_favorite_api_v2_favorites__favorite_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/favorites/{favorite_id}/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Favorite History */
+    get: operations["favorite_history_api_v2_favorites__favorite_id__history_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/health": {
     parameters: {
       query?: never;
@@ -1025,6 +1079,98 @@ export interface components {
       /** Workflow */
       workflow?: "publish" | null;
     };
+    /** Favorite */
+    Favorite: {
+      /** Id */
+      id: number;
+      /** Url */
+      url: string;
+      /** Source */
+      source: string;
+      /** Title */
+      title: string;
+      /** Note */
+      note: string;
+      /** Created At */
+      created_at: string;
+      /** Updated At */
+      updated_at: string;
+      /** Downloaded At */
+      downloaded_at?: string | null;
+      /** Published At */
+      published_at?: string | null;
+      /** Material Id */
+      material_id?: number | null;
+      /** Download Status */
+      download_status?:
+        | (
+            | "queued"
+            | "running"
+            | "succeeded"
+            | "failed"
+            | "cancelled"
+            | "interrupted"
+            | "unknown"
+          )
+        | null;
+      /** Publish Status */
+      publish_status?:
+        | (
+            | "queued"
+            | "running"
+            | "succeeded"
+            | "failed"
+            | "cancelled"
+            | "interrupted"
+            | "unknown"
+          )
+        | null;
+      /** Download Task Id */
+      download_task_id?: string | null;
+      /** Publish Task Id */
+      publish_task_id?: string | null;
+      /** Embed Url */
+      embed_url?: string | null;
+    };
+    /** FavoriteEdit */
+    FavoriteEdit: {
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+    };
+    /** FavoriteInput */
+    FavoriteInput: {
+      /** Url */
+      url: string;
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+    };
+    /** FavoritePage */
+    FavoritePage: {
+      /** Items */
+      items: components["schemas"]["Favorite"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1423,6 +1569,200 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  favorites_api_v2_favorites_get: {
+    parameters: {
+      query?: {
+        q?: string;
+        source?: string;
+        status?: string;
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FavoritePage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_favorite_api_v2_favorites_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoriteInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Favorite"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  favorite_api_v2_favorites__favorite_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        favorite_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Favorite"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  edit_favorite_api_v2_favorites__favorite_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        favorite_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoriteEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Favorite"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_favorite_api_v2_favorites__favorite_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        favorite_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  favorite_history_api_v2_favorites__favorite_id__history_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        favorite_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Task"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   health_api_v2_health_get: {
     parameters: {
       query?: never;

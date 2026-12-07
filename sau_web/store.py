@@ -84,6 +84,22 @@ class Store:
                     CREATE INDEX IF NOT EXISTS audio_assets_hash ON audio_assets(sha256);
                     PRAGMA user_version=3;
                 """)
+            if version < 4:
+                if version >= 3:
+                    backup = self.database.with_name(f"database.pre-v4.{uuid.uuid4().hex[:8]}.db")
+                    with closing(sqlite3.connect(backup)) as destination:
+                        conn.backup(destination)
+                conn.executescript("""
+                    CREATE TABLE IF NOT EXISTS video_favorites (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE,
+                        source TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+                        note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS video_link_history (
+                        url TEXT PRIMARY KEY, downloaded_at TEXT, published_at TEXT
+                    );
+                    PRAGMA user_version=4;
+                """)
 
     @staticmethod
     def decode(row):
@@ -230,6 +246,8 @@ class Store:
                 (completed + "，已创建发布任务" if publish_ids else completed, json.dumps(result, ensure_ascii=False), problem, now(), task_id))
             self._event(conn, task_id, "task", {"id": task_id, "status": "succeeded"})
             self._mark_retry_result(conn, task_id, "succeeded")
+            from sau_web.favorites import remember_task
+            remember_task(conn, self.decode(conn.execute("SELECT * FROM web_tasks WHERE id=?", (task_id,)).fetchone()))
 
     def batch(self, batch_id):
         with self.connect() as conn:
@@ -254,6 +272,9 @@ class Store:
                 (*fields.values(), task_id),
             )
             self._event(conn, task_id, "task", {"id": task_id})
+            if fields.get("status") == "succeeded" or "result" in fields:
+                from sau_web.favorites import remember_task
+                remember_task(conn, self.decode(conn.execute("SELECT * FROM web_tasks WHERE id=?", (task_id,)).fetchone()))
             if fields.get("status") in {"succeeded", "unknown"}:
                 self._mark_retry_result(conn, task_id, fields["status"])
 
@@ -412,12 +433,14 @@ class Store:
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                "SELECT status FROM web_tasks WHERE id=?", (task_id,)
+                "SELECT * FROM web_tasks WHERE id=?", (task_id,)
             ).fetchone()
             if not row:
                 raise KeyError("任务不存在")
             if row["status"] in ACTIVE:
                 raise Conflict("请等待任务结束后再删除记录")
+            from sau_web.favorites import remember_task
+            remember_task(conn, self.decode(row))
             conn.execute("DELETE FROM web_events WHERE task_id=?", (task_id,))
             conn.execute("DELETE FROM web_tasks WHERE id=?", (task_id,))
             self._event(conn, None, "refresh", {})

@@ -14,6 +14,11 @@ export const router = createRouter({
       component: () => import("./pages/Publish.vue"),
     },
     {
+      path: "/favorites",
+      name: "视频收藏",
+      component: () => import("./pages/Favorites.vue"),
+    },
+    {
       path: "/materials",
       name: "素材库",
       component: () => import("./pages/Materials.vue"),

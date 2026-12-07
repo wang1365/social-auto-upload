@@ -5,7 +5,9 @@ from datetime import datetime
 
 import asyncio
 import inspect
+import json
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -309,6 +311,32 @@ class DouYinBaseUploader(BaseVideoUploader):
             await page.keyboard.type(" #" + tag)
             await page.keyboard.press("Space")
 
+        # Do not leave the mention menu over the next form section.
+        await page.keyboard.press("Escape")
+        await title_input.focus()
+
+    async def _dismiss_mention_popup(self, page: Page):
+        # The publish-mention-wrapper is the permanent recommendation bar, not
+        # a popup. Escape and moving focus may dismiss transient suggestions;
+        # never require that bar to disappear.
+        await page.keyboard.press("Escape")
+        title = page.locator('input[placeholder*="标题"]:visible, input[type="text"]:visible').first
+        if await title.count():
+            await title.focus()
+            try:
+                await title.click(timeout=1000)
+            except BrowserTimeoutError:
+                pass
+
+        # Dismiss only this identified product guide, not arbitrary dialogs.
+        guide = page.get_by_text("视频预览功能", exact=True).filter(visible=True).locator(
+            'xpath=ancestor::*[.//*[normalize-space()="我知道了"]][1]'
+        )
+        if await guide.count() == 1:
+            close = guide.get_by_text("我知道了", exact=True).filter(visible=True)
+            if await close.count() == 1:
+                await close.click(timeout=2000)
+
     async def set_location(self, page: Page, location: str = ""):
         if not location:
             return
@@ -586,34 +614,146 @@ class DouYinVideo(DouYinBaseUploader):
             await self._capture_publish_diagnostic(page)
             raise
 
+    @staticmethod
+    def _cover_direction_label(page, direction):
+        axis = "竖" if direction == "portrait" else "横"
+        return page.get_by_text(
+            re.compile(rf"^{axis}(?:版)?封面\s*(?:\d+\s*[:：]\s*\d+)?$")
+        ).filter(visible=True)
+
+    async def _open_cover_editor(self, page: Page, *, direction=None, timeout: float = 15):
+        await self._dismiss_mention_popup(page)
+        modal = page.locator('div[id*="creator-content-modal"]:visible').or_(
+            page.locator('[role="dialog"]:visible, .semi-modal-content:visible').filter(
+                has=page.locator('input[type="file"]')
+            )
+        )
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if await modal.count():
+                return modal.first
+            scope = page
+            if direction:
+                # Each card has its own real "选择封面" action, including divs
+                # whose class starts with title. Find the nearest card by label.
+                cards = self._cover_direction_label(page, direction).locator(
+                    'xpath=ancestor::*[.//*[normalize-space()="选择封面" or normalize-space()="编辑封面"]][1]'
+                )
+                if await cards.count() != 1:
+                    raise RuntimeError("无法确定抖音横/竖封面卡片，尚未提交发布")
+                other = "landscape" if direction == "portrait" else "portrait"
+                if await self._cover_direction_label(cards, other).count():
+                    raise RuntimeError("无法确定抖音横/竖封面卡片，尚未提交发布")
+                scope = cards
+            action_names = re.compile(r"^(选择封面|编辑封面|设置封面)$")
+            buttons = scope.get_by_role("button", name=action_names).filter(visible=True)
+            controls = scope.get_by_text(action_names).filter(visible=True)
+            if direction and await controls.count() != 1:
+                raise RuntimeError("无法确定抖音横/竖封面入口，尚未提交发布")
+            for candidates in (buttons, controls):
+                for index in range(await candidates.count()):
+                    remaining = (deadline - time.monotonic()) * 1000
+                    if remaining <= 0:
+                        break
+                    try:
+                        await candidates.nth(index).click(timeout=min(1500, remaining))
+                        await modal.first.wait_for(state="visible", timeout=min(1500, max(1, (deadline - time.monotonic()) * 1000)))
+                        return modal.first
+                    except BrowserTimeoutError:
+                        await self._dismiss_mention_popup(page)
+            await page.wait_for_timeout(100)
+        raise RuntimeError("未能打开抖音封面编辑窗口，尚未提交发布。请检查页面上的封面入口或遮挡提示")
+
+    async def _upload_cover_image(self, modal, direction, path, *, separate_card):
+        axis = "竖" if direction == "portrait" else "横"
+        steps = modal.locator('[class*="steps"], [role="tablist"]')
+        if await steps.count():
+            step = steps.get_by_text(re.compile(rf"{axis}.*封面|{axis}版|{axis}图")).filter(visible=True)
+            if await step.count() != 1:
+                raise RuntimeError(f"无法确定抖音{axis}版封面选项，尚未提交发布")
+            await step.click(timeout=3000)
+        elif not separate_card:
+            raise RuntimeError("无法确定抖音封面方向，尚未提交发布")
+
+        # The visible caption can be covered by Semi Upload's icon/drop layer.
+        # Resolve its own component input before trying an actual file chooser.
+        # Other inputs in this editor belong to AI references and stickers.
+        local = modal.get_by_text("上传封面", exact=True).filter(visible=True)
+        if await local.count() == 1:
+            upload = local.locator(
+                'xpath=ancestor::*[.//input[@type="file"]][1]'
+            ).locator('input[type="file"]').and_(modal.locator('input[type="file"]'))
+            # Native labels can refer to an input outside their component.
+            label = local.locator('xpath=ancestor-or-self::label[@for][1]')
+            if await label.count() == 1:
+                input_id = await label.get_attribute("for")
+                upload = modal.locator(f'input[type="file"][id={json.dumps(input_id)}]')
+            if await upload.count() != 1:
+                # The current editor's upload drop layer can be a sibling of
+                # the caption. Its component class distinguishes it from the
+                # reference-image inputs elsewhere in the modal.
+                upload = modal.locator('div.semi-upload[class*="upload-"] input.semi-upload-hidden-input')
+            if await upload.count() == 1:
+                await upload.set_input_files(path, timeout=10000)
+            else:
+                component = local.locator(
+                    'xpath=ancestor-or-self::*[contains(concat(" ",normalize-space(@class)," ")," semi-upload ")][1]'
+                )
+                if await component.count() != 1:
+                    raise RuntimeError(f"无法确定抖音{axis}版封面上传组件，尚未提交发布")
+                async with modal.page.expect_file_chooser(timeout=5000) as choosing:
+                    await component.click(timeout=3000)
+                chooser = await choosing.value
+                await chooser.set_files(path, timeout=10000)
+        else:
+            # Older editors expose a single inline image input without a label.
+            upload = modal.locator('input[type="file"]')
+            await upload.first.wait_for(state="attached", timeout=5000)
+            if await upload.count() != 1:
+                raise RuntimeError(f"无法确定抖音{axis}版封面上传控件，尚未提交发布")
+            await upload.set_input_files(path, timeout=10000)
+        # Allow the platform to decode the image before applying its crop.
+        await modal.page.wait_for_timeout(2000)
+        douyin_logger.info(_msg("🖼️", f"{axis}版封面上传完成"))
+
+    async def _finish_cover_editor(self, modal):
+        await modal.get_by_role("button", name="完成", exact=True).click(timeout=10000)
+        await modal.wait_for(state="hidden", timeout=10000)
+
     async def set_thumbnail(self, page: Page):
         if not self.thumbnail_landscape_path and not self.thumbnail_portrait_path:
             return
 
         douyin_logger.info(_msg("🏃", "小人正在设置视频封面"))
-        await page.click('text="选择封面"')
-        cover_locator_str = 'div[id*="creator-content-modal"]'
-        cover_locator = page.locator(cover_locator_str)
-        await page.wait_for_selector(cover_locator_str)
-
-        upload_input = cover_locator.locator("div[class^='semi-upload upload'] >> input.semi-upload-hidden-input")
-
-        if self.thumbnail_landscape_path:
-            await page.wait_for_timeout(1000)
-            await upload_input.set_input_files(self.thumbnail_landscape_path)
-            await page.wait_for_timeout(2000)
-            douyin_logger.info(_msg("🖼️", "横版封面上传完成"))
-
-        if self.thumbnail_portrait_path:
-            await cover_locator.locator("div[class*='steps'] div").nth(1).click()
-            await page.wait_for_timeout(1000)
-            await upload_input.set_input_files(self.thumbnail_portrait_path)
-            await page.wait_for_timeout(2000)
-            douyin_logger.info(_msg("🖼️", "竖版封面上传完成"))
-
-        await cover_locator.locator('button:visible:has-text("完成")').click()
+        self._upload_phase("正在设置抖音视频封面")
+        try:
+            covers = [("portrait", self.thumbnail_portrait_path), ("landscape", self.thumbnail_landscape_path)]
+            separate_cards = any([
+                await self._cover_direction_label(page, direction).count()
+                for direction, _ in covers
+            ])
+            first_direction = next(direction for direction, path in covers if path)
+            modal = await self._open_cover_editor(
+                page, direction=first_direction if separate_cards else None
+            )
+            shared_editor = await modal.locator('[class*="steps"], [role="tablist"]').count()
+            if separate_cards and not shared_editor:
+                for direction, path in covers:
+                    if path:
+                        if direction != first_direction:
+                            modal = await self._open_cover_editor(page, direction=direction)
+                        await self._upload_cover_image(modal, direction, path, separate_card=True)
+                        await self._finish_cover_editor(modal)
+            else:
+                # Current and older shared editors set both covers before Done.
+                for direction, path in covers:
+                    if path:
+                        await self._upload_cover_image(modal, direction, path, separate_card=False)
+                await self._finish_cover_editor(modal)
+        except (RuntimeError, BrowserError):
+            await self._capture_publish_diagnostic(page)
+            raise
         douyin_logger.info(_msg("🥳", "视频封面设置完成"))
-        await page.wait_for_selector("div.extractFooter", state="detached")
 
     async def upload(self, playwright: Playwright) -> None:
         douyin_logger.info(_msg("🧍", "小人先检查 cookie、视频文件、封面和发布时间"))

@@ -1,7 +1,7 @@
 """Staged browser publishing against a local app; no platform uploads."""
 from pathlib import Path
 import shutil
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -10,6 +10,92 @@ from sau_core import services
 from tests.test_browser_cookie_ui import local_server
 from tests.test_covers import cover_video
 from tests.test_web import account, client, material
+from sau_web.worker import Worker
+
+
+@pytest.mark.parametrize("source,preprocess", [("youtube", True), ("telegram", False)])
+def test_one_step_snapshots_submission_and_publishes_after_page_closes(client, source, preprocess):
+    user = account(client)
+    for index, platform in enumerate((4, 4, 2, 1)):
+        extra = account(client, platform)
+        with client.app_store.connect() as conn:
+            conn.execute("UPDATE user_info SET userName=?,status=? WHERE id=?", (f"候选账号{index + 1}", 0 if platform in (1, 2) else 1, extra["id"]))
+    original = material(client, "downloaded.mp4")
+    processed = material(client, "processed.mp4")
+    errors = []
+    with local_server(client.app) as url, sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 1000})
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(url + "/publish")
+            page.get_by_role("button", name=f"{'YouTube' if source == 'youtube' else 'Telegram'} 链接", exact=True).click()
+            page.get_by_role("radio", name="一步下载并上传", exact=True).locator("..").click()
+            page.reload()
+            expect(page.get_by_role("radio", name="一步下载并上传", exact=True)).to_be_checked()
+            submit = page.get_by_role("button", name="下载并上传发布", exact=True)
+            expect(submit).to_be_disabled()
+            page.get_by_role("textbox", name=f"{'YouTube' if source == 'youtube' else 'Telegram'} 视频链接", exact=True).fill(
+                "https://youtu.be/dQw4w9WgXcQ" if source == "youtube" else "https://t.me/example_channel/16003")
+            page.get_by_placeholder("为这条视频写一个标题").fill("一步发布测试标题")
+            expect(submit).to_be_disabled()
+            page.locator(".account-option").filter(has_text="测试账号").locator(".el-checkbox").click()
+            invalid = page.locator('.account-option.invalid')
+            expect(invalid).to_have_count(2)
+            for checkbox in invalid.get_by_role('checkbox').all():
+                expect(checkbox).to_be_disabled()
+            assert page.locator('.account-option').evaluate_all("rows => rows.map(r => r.classList.contains('invalid'))") == [False, False, False, True, True]
+            expect(page.locator('.account-option').first.get_by_role('img')).to_be_visible()
+            page.get_by_placeholder("补充视频介绍，可不填写").fill("本次提交的描述")
+            if preprocess:
+                page.get_by_role("checkbox", name="启用画面预处理", exact=True).locator("..").click()
+                page.get_by_role("button", name="画面参数", exact=True).click()
+                settings = page.get_by_role("dialog", name="本次画面预处理", exact=True)
+                expect(settings).to_be_visible()
+                expect(settings.get_by_role("combobox", name="本次编码方式", exact=True)).to_be_visible()
+                settings.get_by_role("button", name="完成设置", exact=True).click()
+                expect(settings).not_to_be_visible()
+            expect(submit).to_be_enabled()
+            for width, height in [(1440, 900), (1366, 768), (390, 844)]:
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                if width > 780:
+                    sizes = page.locator('.workflow-layout').evaluate("e => ({content:e.scrollHeight,visible:e.clientHeight})")
+                    assert sizes['content'] <= sizes['visible'] + 1, sizes
+                output = Path(__file__).resolve().parents[1] / ".cache" / "web-qa"
+                output.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(output / f"one-step-{source}-{width}.png"), full_page=True)
+            submit.click()
+            confirmation = page.get_by_role("dialog", name="确认一步下载并上传", exact=True)
+            with page.expect_response(lambda r: r.url.endswith(f"/api/v2/{source}/downloads") and r.request.method == "POST") as posted:
+                confirmation.get_by_role("button", name="确定", exact=True).click()
+            assert posted.value.status == 202, posted.value.text()
+            task_id = posted.value.json()["id"]
+            task = client.app_store.get(task_id)
+            assert task["payload"]["preprocess"] is preprocess
+            assert task["payload"]["subtitles"] is False
+            job = task["payload"]["publish_jobs"][0]
+            assert job["account_id"] == user["id"] and job["title"] == "一步发布测试标题"
+            assert job["description"] == "本次提交的描述"
+            assert client.app_store.list(kind="publish") == []
+            page.close()
+            assert not errors
+        finally:
+            browser.close()
+    # Finish through the real worker/store pipeline with isolated mock services.
+    client.app_store.create("download", "另一条下载", {"url": "https://youtu.be/abcdefghijk"})
+    assert client.app_store.claim(task_id)
+    download, processing = Mock(), Mock()
+    download.get_youtube_task.return_value = {"status": "success", "materialId": original["id"]}
+    processing.get_task.return_value = {"status": "success", "processedMaterialId": processed["id"]}
+    with patch.object(services, "DownloadService", return_value=download), patch.object(services, "ProcessingService", return_value=processing):
+        Worker(client.runtime_home, task_id).download()
+    jobs = client.app_store.list(kind="publish")
+    assert len(jobs) == 1
+    assert jobs[0]["account_id"] == user["id"] and jobs[0]["payload"]["title"] == job["title"]
+    assert jobs[0]["material_id"] == (processed["id"] if preprocess else original["id"])
+    client.app_store.finish_download(task_id, {"materialId": original["id"]})
+    assert len(client.app_store.list(kind="publish")) == 1
 
 
 @pytest.mark.parametrize("source", ["telegram", "youtube"])

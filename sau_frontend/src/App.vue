@@ -5,6 +5,7 @@ import {
   House,
   Promotion,
   FolderOpened,
+  Star,
   Film,
   Headset,
   Download,
@@ -23,6 +24,7 @@ const route = useRoute();
 const links = [
   { path: "/", label: "工作台", icon: House },
   { path: "/publish", label: "发布中心", icon: Promotion },
+  { path: "/favorites", label: "视频收藏", icon: Star },
   { path: "/materials", label: "素材库", icon: FolderOpened },
   { path: "/processing", label: "视频处理", icon: Film },
   { path: "/music", label: "音乐库", icon: Headset },

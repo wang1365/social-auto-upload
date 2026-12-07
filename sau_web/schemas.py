@@ -206,6 +206,42 @@ class TaskCreated(BaseModel):
     id: str
 
 
+class FavoriteInput(Input):
+    url: str = Field(min_length=1, max_length=2000)
+    title: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=2000)
+
+
+class FavoriteEdit(Input):
+    title: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=2000)
+
+
+class Favorite(BaseModel):
+    id: int
+    url: str
+    source: str
+    title: str
+    note: str
+    created_at: str
+    updated_at: str
+    downloaded_at: str | None = None
+    published_at: str | None = None
+    material_id: int | None = None
+    download_status: Status | None = None
+    publish_status: Status | None = None
+    download_task_id: str | None = None
+    publish_task_id: str | None = None
+    embed_url: str | None = None
+
+
+class FavoritePage(BaseModel):
+    items: list[Favorite]
+    total: int
+    page: int
+    page_size: int
+
+
 class BatchResult(BaseModel):
     id: str
     tasks: list[Task]

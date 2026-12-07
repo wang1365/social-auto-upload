@@ -3,6 +3,7 @@
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -96,6 +97,10 @@ def test_publish_upload_local_videos_preserves_draft_and_recovers_from_errors(cl
             expect(page.locator(".publish-import-progress")).to_contain_text("正在上传 2 条视频")
             expect(page.get_by_role("button", name="YouTube 链接", exact=True)).to_be_disabled()
             expect(page.get_by_role("button", name="选择素材", exact=True)).to_be_disabled()
+            # The UI enters its uploading state before the network route fires.
+            deadline = time.monotonic() + 5
+            while not pending and time.monotonic() < deadline:
+                page.wait_for_timeout(25)  # Dispatch the intercepted request callback.
             assert len(pending) == 1
             with page.expect_response(lambda r: r.url.endswith("/api/v2/materials") and r.request.method == "POST") as imported:
                 pending.pop().continue_()
