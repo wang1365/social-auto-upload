@@ -31,6 +31,7 @@ from myUtils.telegram_downloader import telegram_video_url, diagnose_telegram_er
 from sau_web.audio import AudioLibrary, register_audio_routes
 from sau_web.covers import Covers
 from sau_web.favorites import Favorites, register_favorite_routes
+from sau_web.favorite_preview import register_favorite_preview_routes
 from sau_web.youtube_cookies import browser_cookies_to_netscape
 
 API = "/api/v2"
@@ -73,6 +74,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
     )
     app.state.store, app.state.runtime = store, runtime
     register_favorite_routes(app, home, store, mutation_lock)
+    register_favorite_preview_routes(app, home, store, mutation_lock)
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"],

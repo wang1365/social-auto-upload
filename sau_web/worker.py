@@ -307,6 +307,10 @@ class Worker:
         )
 
     def preview(self):
+        if self.task["payload"].get("favorite_preview"):
+            from sau_web.favorite_preview import prepare_favorite_preview
+            prepare_favorite_preview(self.home, self.task, self.services, self.update)
+            return
         material = self.material()
         if self.task["payload"].get("processing_preview"):
             from myUtils.video_processor import process_video

@@ -248,6 +248,10 @@ class FavoriteTitleInput(Input):
     url: str = Field(min_length=1, max_length=2000)
 
 
+class FavoritePreviewInput(Input):
+    refresh: bool = False
+
+
 class FavoriteTitle(BaseModel):
     original_title: str = ""
     translated_title: str = ""

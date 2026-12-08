@@ -61,6 +61,12 @@ let titleRevision = 0,
   titleTimer: ReturnType<typeof setTimeout> | undefined;
 const preview = ref<Favorite | null>(null),
   history = ref<Favorite | null>(null);
+const previewTask = ref<Task | null>(null),
+  previewUrl = ref(""),
+  previewError = ref("");
+const previewBusy = ref(false);
+let previewRevision = 0,
+  previewTimer: ReturnType<typeof setTimeout> | undefined;
 const historyTasks = ref<Task[]>([]);
 const names: Record<string, string> = {
   youtube: "YouTube",
@@ -115,6 +121,8 @@ onMounted(() => {
 onUnmounted(() => {
   clearTimeout(debounce);
   clearInterval(timer);
+  clearTimeout(previewTimer);
+  previewRevision++;
   clearTimeout(titleTimer);
   titleRevision++;
   generation++;
@@ -311,6 +319,63 @@ async function watchVideo(row: Favorite) {
     }
   }
   preview.value = row;
+  if (row.source === "youtube") void preparePreview(row);
+}
+function closePreview() {
+  preview.value = null;
+  previewTask.value = null;
+  previewUrl.value = "";
+  previewError.value = "";
+  previewBusy.value = false;
+  clearTimeout(previewTimer);
+  previewRevision++;
+}
+async function preparePreview(row: Favorite, refresh = false) {
+  const revision = ++previewRevision;
+  clearTimeout(previewTimer);
+  previewTask.value = null;
+  previewUrl.value = "";
+  previewError.value = "";
+  previewBusy.value = true;
+  try {
+    const result = await post<{ id: string }>(`/favorites/${row.id}/preview`, {
+      refresh,
+    });
+    const poll = async () => {
+      if (revision !== previewRevision || !preview.value) return;
+      try {
+        const task = await api<Task>(`/tasks/${result.id}`);
+        if (revision !== previewRevision || !preview.value) return;
+        previewTask.value = task;
+        if (task.status === "succeeded") {
+          previewUrl.value = `/api/v2/favorite-previews/${task.id}/video`;
+          previewBusy.value = false;
+        } else if (
+          ["failed", "cancelled", "interrupted", "unknown"].includes(
+            task.status,
+          )
+        ) {
+          previewError.value =
+            task.error || "预览未能准备完成，请重试或打开原网页观看";
+          previewBusy.value = false;
+        } else
+          previewTimer = setTimeout(() => {
+            void poll();
+          }, 1000);
+      } catch (error) {
+        if (revision === previewRevision) {
+          previewError.value = (error as Error).message;
+          previewBusy.value = false;
+        }
+      }
+    };
+    await poll();
+  } catch (error) {
+    if (revision === previewRevision) {
+      previewError.value = (error as Error).message;
+      previewBusy.value = false;
+    }
+  }
 }
 async function download(row: Favorite) {
   if (downloading.value || row.source === "other") return;
@@ -750,11 +815,60 @@ async function publish(row: Favorite, useMaterial = false) {
     title="观看收藏视频"
     width="min(940px,94vw)"
     destroy-on-close
-    @close="preview = null"
+    @close="closePreview"
   >
     <template v-if="preview"
-      ><iframe
-        v-if="preview.embed_url"
+      ><template v-if="preview.source === 'youtube'">
+        <video
+          v-if="previewUrl"
+          :key="previewUrl"
+          :src="previewUrl"
+          controls
+          autoplay
+          playsinline
+          class="favorite-player"
+          @error="
+            previewError =
+              '本机预览暂时无法播放，请重新准备预览或打开原网页观看'
+          "
+        />
+        <div v-else class="favorite-preview-status" aria-live="polite">
+          <p>
+            {{
+              previewBusy
+                ? previewTask?.phase || "正在准备预览…"
+                : "预览尚未就绪"
+            }}
+          </p>
+          <el-progress
+            v-if="previewBusy && previewTask?.progress != null"
+            :percentage="previewTask.progress"
+          />
+        </div>
+        <p v-if="previewError" class="danger-text small">{{ previewError }}</p>
+        <div class="favorite-preview-actions">
+          <span class="muted small"
+            >使用已导入的 YouTube 登录凭据和下载代理准备本机预览。</span
+          >
+          <el-button
+            size="small"
+            :disabled="previewBusy"
+            @click="preparePreview(preview!, true)"
+            >重新准备预览</el-button
+          >
+          <el-button
+            v-if="previewTask && previewBusy"
+            size="small"
+            @click="drawerTask = previewTask.id"
+            >查看准备任务</el-button
+          >
+          <router-link v-if="previewError" to="/settings" @click="closePreview"
+            >更新登录凭据</router-link
+          >
+        </div>
+      </template>
+      <iframe
+        v-else-if="preview.embed_url"
         :src="preview.embed_url"
         :title="preview.title || '收藏视频播放器'"
         class="favorite-player"
@@ -763,7 +877,7 @@ async function publish(row: Favorite, useMaterial = false) {
         referrerpolicy="strict-origin-when-cross-origin"
         sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
       />
-      <p class="muted small">
+      <p v-if="preview.source !== 'youtube'" class="muted small">
         {{
           preview.embed_url
             ? "播放器由原平台提供；遇到地区、嵌入或登录限制，可打开原网页观看。"
@@ -900,6 +1014,23 @@ async function publish(row: Favorite, useMaterial = false) {
   height: min(55vh, 520px);
   border: 0;
   background: #101828;
+}
+.favorite-preview-status {
+  display: grid;
+  place-content: center;
+  min-height: 240px;
+  background: #f6f8fc;
+  border-radius: 8px;
+}
+.favorite-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.favorite-preview-actions .el-button {
+  margin: 0;
 }
 .pagination {
   display: flex;

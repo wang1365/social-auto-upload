@@ -2,11 +2,14 @@
 from pathlib import Path
 from unittest.mock import patch
 import threading
+import shutil
 
 from playwright.sync_api import sync_playwright, expect
 
 from tests.test_browser_cookie_ui import local_server
 from tests.test_web import account, client, material
+from tests.test_covers import cover_video
+from sau_web.favorite_preview import preview_path
 
 
 def test_tags_and_automatic_title_translation_can_be_managed_in_browser(client):
@@ -122,7 +125,7 @@ def test_slow_title_request_does_not_overwrite_user_edits_or_another_link(client
             browser.close()
 
 
-def test_collect_preview_download_history_and_publish_prefill(client):
+def test_collect_preview_download_history_and_publish_prefill(client, cover_video):
     account(client)
     media = material(client)
     with patch('sau_web.favorites.fetch_favorite_title', return_value={'original_title': 'Original UI video', 'translated_title': '中文视频标题', 'title_warning': ''}), local_server(client.app) as url, sync_playwright() as p:
@@ -146,9 +149,18 @@ def test_collect_preview_download_history_and_publish_prefill(client):
             row = page.locator('.el-table__row').filter(has_text='待发布的游戏视频')
             expect(row).to_be_visible()
             expect(row.get_by_text('未下载', exact=True)).to_be_visible()
+            preview_id = client.post(f'/api/v2/favorites/{favorite_id}/preview', json={}).json()['id']
+            assert client.app_store.claim(preview_id)
+            cached = preview_path(client.runtime_home, client.app_store.get(preview_id))
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(cover_video[1], cached)
+            client.app_store.update(preview_id, status='succeeded', result={'favoritePreview': True})
             row.get_by_role('button', name='预览', exact=True).click()
             preview = page.get_by_role('dialog', name='观看收藏视频', exact=True)
-            expect(preview.locator('iframe')).to_have_attribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')
+            expect(preview.locator('iframe')).to_have_count(0)
+            expect(preview.locator('video')).to_have_attribute('src', f'/api/v2/favorite-previews/{preview_id}/video')
+            page.wait_for_function('document.querySelector(".favorite-player")?.readyState >= 2')
+            expect(row.get_by_text('未下载', exact=True)).to_be_visible()
             page.keyboard.press('Escape')
             expect(preview).not_to_be_visible()
             with page.expect_response(lambda r: r.url.endswith('/api/v2/youtube/downloads') and r.request.method == 'POST') as downloaded:

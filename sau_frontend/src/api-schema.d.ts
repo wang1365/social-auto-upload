@@ -111,6 +111,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/favorites/{favorite_id}/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview */
+    post: operations["preview_api_v2_favorites__favorite_id__preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/favorite-previews/{task_id}/video": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Video */
+    get: operations["video_api_v2_favorite_previews__task_id__video_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/health": {
     parameters: {
       query?: never;
@@ -1271,6 +1305,14 @@ export interface components {
       /** Page Size */
       page_size: number;
     };
+    /** FavoritePreviewInput */
+    FavoritePreviewInput: {
+      /**
+       * Refresh
+       * @default false
+       */
+      refresh: boolean;
+    };
     /** FavoriteTag */
     FavoriteTag: {
       /** Id */
@@ -2048,6 +2090,72 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Task"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_api_v2_favorites__favorite_id__preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        favorite_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoritePreviewInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  video_api_v2_favorite_previews__task_id__video_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Validation Error */
