@@ -124,6 +124,6 @@ def test_v4_migration_backs_up_and_preserves_v3_data(tmp_path):
     assert len(backups) == 1
     with store.connect() as conn:
         assert conn.execute('SELECT name FROM keep WHERE id=17').fetchone()[0] == '保留'
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
     with sqlite3.connect(backups[0]) as conn:
         assert conn.execute('PRAGMA user_version').fetchone()[0] == 3

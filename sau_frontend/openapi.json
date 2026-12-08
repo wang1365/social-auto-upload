@@ -5,6 +5,181 @@
     "version": "2.0.0"
   },
   "paths": {
+    "/api/v2/favorite-tags": {
+      "get": {
+        "summary": "Tags",
+        "operationId": "tags_api_v2_favorite_tags_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FavoriteTag"
+                  },
+                  "type": "array",
+                  "title": "Response Tags Api V2 Favorite Tags Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add Tag",
+        "operationId": "add_tag_api_v2_favorite_tags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteTagInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteTag"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/favorite-tags/{tag_id}": {
+      "put": {
+        "summary": "Rename Tag",
+        "operationId": "rename_tag_api_v2_favorite_tags__tag_id__put",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteTagInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteTag"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Tag",
+        "operationId": "remove_tag_api_v2_favorite_tags__tag_id__delete",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/favorites/title-preview": {
+      "post": {
+        "summary": "Title Preview",
+        "operationId": "title_preview_api_v2_favorites_title_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteTitleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteTitle"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/favorites": {
       "get": {
         "summary": "Favorites",
@@ -62,6 +237,23 @@
               "minimum": 1,
               "default": 20,
               "title": "Page Size"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag Id"
             }
           }
         ],
@@ -2972,6 +3164,28 @@
             "type": "string",
             "title": "Note"
           },
+          "original_title": {
+            "type": "string",
+            "title": "Original Title",
+            "default": ""
+          },
+          "translated_title": {
+            "type": "string",
+            "title": "Translated Title",
+            "default": ""
+          },
+          "title_warning": {
+            "type": "string",
+            "title": "Title Warning",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/FavoriteTagRef"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -3112,6 +3326,57 @@
             "maxLength": 2000,
             "title": "Note",
             "default": ""
+          },
+          "tag_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Ids"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          },
+          "translated_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translated Title"
+          },
+          "title_warning": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Warning"
           }
         },
         "additionalProperties": false,
@@ -3137,6 +3402,37 @@
             "maxLength": 2000,
             "title": "Note",
             "default": ""
+          },
+          "tag_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Tag Ids"
+          },
+          "original_title": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Original Title",
+            "default": ""
+          },
+          "translated_title": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Translated Title",
+            "default": ""
+          },
+          "title_warning": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Title Warning",
+            "default": ""
+          },
+          "auto_fetch": {
+            "type": "boolean",
+            "title": "Auto Fetch",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -3176,6 +3472,100 @@
           "page_size"
         ],
         "title": "FavoritePage"
+      },
+      "FavoriteTag": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "FavoriteTag"
+      },
+      "FavoriteTagInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "FavoriteTagInput"
+      },
+      "FavoriteTagRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "FavoriteTagRef"
+      },
+      "FavoriteTitle": {
+        "properties": {
+          "original_title": {
+            "type": "string",
+            "title": "Original Title",
+            "default": ""
+          },
+          "translated_title": {
+            "type": "string",
+            "title": "Translated Title",
+            "default": ""
+          },
+          "title_warning": {
+            "type": "string",
+            "title": "Title Warning",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "FavoriteTitle"
+      },
+      "FavoriteTitleInput": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "FavoriteTitleInput"
       },
       "HTTPValidationError": {
         "properties": {

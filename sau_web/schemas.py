@@ -210,11 +210,48 @@ class FavoriteInput(Input):
     url: str = Field(min_length=1, max_length=2000)
     title: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=2000)
+    tag_ids: list[int] = Field(default_factory=list, max_length=50)
+    original_title: str = Field(default="", max_length=2000)
+    translated_title: str = Field(default="", max_length=500)
+    title_warning: str = Field(default="", max_length=500)
+    auto_fetch: bool = True
 
 
 class FavoriteEdit(Input):
     title: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=2000)
+    tag_ids: list[int] | None = Field(default=None, max_length=50)
+    original_title: str | None = Field(default=None, max_length=2000)
+    translated_title: str | None = Field(default=None, max_length=500)
+    title_warning: str | None = Field(default=None, max_length=500)
+
+
+class FavoriteTagInput(Input):
+    name: str = Field(min_length=1, max_length=30)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, name):
+        return " ".join(name.split())
+
+
+class FavoriteTagRef(BaseModel):
+    id: int
+    name: str
+
+
+class FavoriteTag(FavoriteTagRef):
+    count: int = 0
+
+
+class FavoriteTitleInput(Input):
+    url: str = Field(min_length=1, max_length=2000)
+
+
+class FavoriteTitle(BaseModel):
+    original_title: str = ""
+    translated_title: str = ""
+    title_warning: str = ""
 
 
 class Favorite(BaseModel):
@@ -223,6 +260,10 @@ class Favorite(BaseModel):
     source: str
     title: str
     note: str
+    original_title: str = ""
+    translated_title: str = ""
+    title_warning: str = ""
+    tags: list[FavoriteTagRef] = Field(default_factory=list)
     created_at: str
     updated_at: str
     downloaded_at: str | None = None

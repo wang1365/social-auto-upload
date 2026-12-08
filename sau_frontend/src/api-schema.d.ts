@@ -4,6 +4,59 @@
  */
 
 export interface paths {
+  "/api/v2/favorite-tags": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tags */
+    get: operations["tags_api_v2_favorite_tags_get"];
+    put?: never;
+    /** Add Tag */
+    post: operations["add_tag_api_v2_favorite_tags_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/favorite-tags/{tag_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Rename Tag */
+    put: operations["rename_tag_api_v2_favorite_tags__tag_id__put"];
+    post?: never;
+    /** Remove Tag */
+    delete: operations["remove_tag_api_v2_favorite_tags__tag_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/favorites/title-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Title Preview */
+    post: operations["title_preview_api_v2_favorites_title_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/favorites": {
     parameters: {
       query?: never;
@@ -1091,6 +1144,23 @@ export interface components {
       title: string;
       /** Note */
       note: string;
+      /**
+       * Original Title
+       * @default
+       */
+      original_title: string;
+      /**
+       * Translated Title
+       * @default
+       */
+      translated_title: string;
+      /**
+       * Title Warning
+       * @default
+       */
+      title_warning: string;
+      /** Tags */
+      tags?: components["schemas"]["FavoriteTagRef"][];
       /** Created At */
       created_at: string;
       /** Updated At */
@@ -1144,6 +1214,14 @@ export interface components {
        * @default
        */
       note: string;
+      /** Tag Ids */
+      tag_ids?: number[] | null;
+      /** Original Title */
+      original_title?: string | null;
+      /** Translated Title */
+      translated_title?: string | null;
+      /** Title Warning */
+      title_warning?: string | null;
     };
     /** FavoriteInput */
     FavoriteInput: {
@@ -1159,6 +1237,28 @@ export interface components {
        * @default
        */
       note: string;
+      /** Tag Ids */
+      tag_ids?: number[];
+      /**
+       * Original Title
+       * @default
+       */
+      original_title: string;
+      /**
+       * Translated Title
+       * @default
+       */
+      translated_title: string;
+      /**
+       * Title Warning
+       * @default
+       */
+      title_warning: string;
+      /**
+       * Auto Fetch
+       * @default true
+       */
+      auto_fetch: boolean;
     };
     /** FavoritePage */
     FavoritePage: {
@@ -1170,6 +1270,53 @@ export interface components {
       page: number;
       /** Page Size */
       page_size: number;
+    };
+    /** FavoriteTag */
+    FavoriteTag: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      /**
+       * Count
+       * @default 0
+       */
+      count: number;
+    };
+    /** FavoriteTagInput */
+    FavoriteTagInput: {
+      /** Name */
+      name: string;
+    };
+    /** FavoriteTagRef */
+    FavoriteTagRef: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+    };
+    /** FavoriteTitle */
+    FavoriteTitle: {
+      /**
+       * Original Title
+       * @default
+       */
+      original_title: string;
+      /**
+       * Translated Title
+       * @default
+       */
+      translated_title: string;
+      /**
+       * Title Warning
+       * @default
+       */
+      title_warning: string;
+    };
+    /** FavoriteTitleInput */
+    FavoriteTitleInput: {
+      /** Url */
+      url: string;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -1569,6 +1716,156 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  tags_api_v2_favorite_tags_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FavoriteTag"][];
+        };
+      };
+    };
+  };
+  add_tag_api_v2_favorite_tags_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoriteTagInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FavoriteTag"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_tag_api_v2_favorite_tags__tag_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tag_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoriteTagInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FavoriteTag"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_tag_api_v2_favorite_tags__tag_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tag_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  title_preview_api_v2_favorites_title_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoriteTitleInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FavoriteTitle"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   favorites_api_v2_favorites_get: {
     parameters: {
       query?: {
@@ -1577,6 +1874,7 @@ export interface operations {
         status?: string;
         page?: number;
         page_size?: number;
+        tag_id?: number | null;
       };
       header?: never;
       path?: never;

@@ -100,6 +100,30 @@ class Store:
                     );
                     PRAGMA user_version=4;
                 """)
+            if version < 5:
+                if version >= 4:
+                    backup = self.database.with_name(f"database.pre-v5.{uuid.uuid4().hex[:8]}.db")
+                    with closing(sqlite3.connect(backup)) as destination:
+                        conn.backup(destination)
+                conn.executescript("""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE video_favorites ADD COLUMN original_title TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE video_favorites ADD COLUMN translated_title TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE video_favorites ADD COLUMN title_warning TEXT NOT NULL DEFAULT '';
+                    CREATE TABLE favorite_tags (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE TABLE favorite_tag_links (
+                        favorite_id INTEGER NOT NULL REFERENCES video_favorites(id) ON DELETE CASCADE,
+                        tag_id INTEGER NOT NULL REFERENCES favorite_tags(id) ON DELETE CASCADE,
+                        PRIMARY KEY(favorite_id,tag_id)
+                    );
+                    CREATE INDEX favorite_tag_links_tag ON favorite_tag_links(tag_id,favorite_id);
+                    PRAGMA user_version=5;
+                    COMMIT;
+                """)
 
     @staticmethod
     def decode(row):

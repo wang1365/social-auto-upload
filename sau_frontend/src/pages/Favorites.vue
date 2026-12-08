@@ -8,6 +8,8 @@ import {
   post,
   type Favorite,
   type FavoritePage,
+  type FavoriteTag,
+  type FavoriteTitle,
   type Material,
   type Task,
 } from "../api";
@@ -37,7 +39,26 @@ const loading = ref(false),
   downloading = ref(0);
 const editing = ref(false),
   editId = ref<number | null>(null);
-const form = ref({ url: "", title: "", note: "" });
+const emptyForm = () => ({
+  url: "",
+  title: "",
+  note: "",
+  tag_ids: [] as number[],
+  original_title: "",
+  translated_title: "",
+  title_warning: "",
+});
+const form = ref(emptyForm());
+const tags = ref<FavoriteTag[]>([]),
+  tagFilter = ref<number | "">("");
+const managingTags = ref(false),
+  tagBusy = ref(false),
+  newTagName = ref("");
+const tagEditId = ref<number | null>(null),
+  tagEditName = ref("");
+let titleRevision = 0,
+  lastAutoTitle = "",
+  titleTimer: ReturnType<typeof setTimeout> | undefined;
 const preview = ref<Favorite | null>(null),
   history = ref<Favorite | null>(null);
 const historyTasks = ref<Task[]>([]);
@@ -67,6 +88,7 @@ async function load() {
       page: String(page.value),
       page_size: "20",
     });
+    if (tagFilter.value !== "") params.set("tag_id", String(tagFilter.value));
     const result = await api<FavoritePage>(`/favorites?${params}`);
     if (current === generation) {
       rows.value = result.items;
@@ -76,14 +98,16 @@ async function load() {
     if (current === generation) loading.value = false;
   }
 }
-watch([query, source, status], () => {
+watch([query, source, status, tagFilter], () => {
   page.value = 1;
   clearTimeout(debounce);
   debounce = setTimeout(() => act(load), 250);
 });
 watch(page, () => act(load));
 onMounted(() => {
-  void act(load);
+  void act(async () => {
+    await Promise.all([load(), loadTags()]);
+  });
   timer = setInterval(() => {
     if (!saving.value && !downloading.value) void act(load);
   }, 15000);
@@ -91,19 +115,30 @@ onMounted(() => {
 onUnmounted(() => {
   clearTimeout(debounce);
   clearInterval(timer);
+  clearTimeout(titleTimer);
+  titleRevision++;
   generation++;
 });
 function edit(row?: Favorite) {
+  titleRevision++;
+  clearTimeout(titleTimer);
+  fetching.value = false;
+  lastAutoTitle = "";
   editId.value = row?.id || null;
   form.value = {
+    ...emptyForm(),
     url: row?.url || "",
     title: row?.title || "",
     note: row?.note || "",
+    tag_ids: (row?.tags || []).map((tag) => tag.id),
+    original_title: row?.original_title || "",
+    translated_title: row?.translated_title || "",
+    title_warning: row?.title_warning || "",
   };
   editing.value = true;
 }
 async function save() {
-  if (saving.value || !form.value.url.trim()) return;
+  if (saving.value || fetching.value || !form.value.url.trim()) return;
   saving.value = true;
   try {
     await act(async () => {
@@ -113,34 +148,137 @@ async function save() {
           body: JSON.stringify({
             title: form.value.title,
             note: form.value.note,
+            tag_ids: [...form.value.tag_ids],
+            original_title: form.value.original_title,
+            translated_title: form.value.translated_title,
+            title_warning: form.value.title_warning,
           }),
         });
-      else await post<Favorite>("/favorites", form.value);
+      else
+        await post<Favorite>("/favorites", {
+          ...form.value,
+          auto_fetch: false,
+        });
       editing.value = false;
       ElMessage.success(
         editId.value ? "收藏已更新" : "已收藏，相同视频链接会自动去重",
       );
-      await load();
+      await Promise.all([load(), loadTags()]);
     });
   } finally {
     saving.value = false;
   }
 }
 async function fetchTitle() {
-  if (fetching.value || formSource.value === "other") return;
+  if (formSource.value === "other" || !editing.value) return;
+  clearTimeout(titleTimer);
+  const revision = ++titleRevision;
   fetching.value = true;
   const url = form.value.url;
+  const existingTitle = form.value.title;
+  const replaceable = !existingTitle.trim() || existingTitle === lastAutoTitle;
+  try {
+    const result = await post<FavoriteTitle>("/favorites/title-preview", {
+      url,
+    });
+    if (revision !== titleRevision || form.value.url !== url || !editing.value)
+      return;
+    if (result.original_title) {
+      const sameOriginal = form.value.original_title === result.original_title;
+      form.value.original_title = result.original_title;
+      form.value.translated_title =
+        result.translated_title ||
+        (sameOriginal ? form.value.translated_title : "");
+    }
+    form.value.title_warning = result.title_warning;
+    const title = (
+      form.value.translated_title || form.value.original_title
+    ).slice(0, 200);
+    if (title && replaceable && form.value.title === existingTitle) {
+      form.value.title = title;
+      lastAutoTitle = title;
+    }
+  } catch (error) {
+    if (revision === titleRevision && editing.value)
+      form.value.title_warning = (error as Error).message;
+  } finally {
+    if (revision === titleRevision) fetching.value = false;
+  }
+}
+watch(
+  () => form.value.url,
+  () => {
+    if (editId.value || !editing.value) return;
+    titleRevision++;
+    clearTimeout(titleTimer);
+    if (lastAutoTitle && form.value.title === lastAutoTitle)
+      form.value.title = "";
+    lastAutoTitle = "";
+    form.value.original_title = "";
+    form.value.translated_title = "";
+    form.value.title_warning = "";
+    fetching.value = formSource.value !== "other";
+    if (fetching.value)
+      titleTimer = setTimeout(() => {
+        void fetchTitle();
+      }, 650);
+  },
+);
+watch(editing, (open) => {
+  if (!open) {
+    titleRevision++;
+    clearTimeout(titleTimer);
+    fetching.value = false;
+  }
+});
+async function loadTags() {
+  tags.value = await api<FavoriteTag[]>("/favorite-tags");
+  const ids = new Set(tags.value.map((tag) => tag.id));
+  form.value.tag_ids = form.value.tag_ids.filter((id) => ids.has(id));
+  if (
+    tagFilter.value !== "" &&
+    tagFilter.value !== 0 &&
+    !ids.has(tagFilter.value)
+  )
+    tagFilter.value = "";
+}
+async function saveTag(tag?: FavoriteTag) {
+  const name = (tag ? tagEditName.value : newTagName.value).trim();
+  if (!name || tagBusy.value) return;
+  tagBusy.value = true;
   try {
     await act(async () => {
-      const result = await post<{ original: string }>(
-        `/${formSource.value}/title-preview`,
-        { url, optimize: false },
-      );
-      if (form.value.url === url)
-        form.value.title = result.original.slice(0, 200);
+      if (tag)
+        await api(`/favorite-tags/${tag.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ name }),
+        });
+      else await post("/favorite-tags", { name });
+      newTagName.value = "";
+      tagEditId.value = null;
+      await Promise.all([loadTags(), load()]);
     });
   } finally {
-    fetching.value = false;
+    tagBusy.value = false;
+  }
+}
+async function deleteTag(tag: FavoriteTag) {
+  if (
+    tagBusy.value ||
+    !(await confirm(
+      `删除标签“${tag.name}”？会取消与 ${tag.count} 个收藏的关联，收藏视频保留。`,
+      "删除收藏标签",
+    ))
+  )
+    return;
+  tagBusy.value = true;
+  try {
+    await act(async () => {
+      await api(`/favorite-tags/${tag.id}`, { method: "DELETE" });
+      await Promise.all([loadTags(), load()]);
+    });
+  } finally {
+    tagBusy.value = false;
   }
 }
 async function remove(row: Favorite) {
@@ -234,7 +372,12 @@ async function publish(row: Favorite, useMaterial = false) {
       <h1>视频收藏</h1>
       <p>先收藏，再观看、下载和发布；历史状态自动关联。</p>
     </div>
-    <el-button type="primary" :icon="Plus" @click="edit()">收藏视频</el-button>
+    <div class="favorites-heading-actions">
+      <el-button @click="managingTags = true">标签管理</el-button>
+      <el-button type="primary" :icon="Plus" @click="edit()"
+        >收藏视频</el-button
+      >
+    </div>
   </div>
   <section class="panel favorites-panel">
     <div class="favorites-filters">
@@ -251,6 +394,22 @@ async function publish(row: Favorite, useMaterial = false) {
           :label="name"
           :value="key"
       /></el-select>
+      <el-select
+        v-model="tagFilter"
+        aria-label="按标签筛选"
+        placeholder="全部标签"
+        clearable
+        :value-on-clear="''"
+      >
+        <el-option label="全部标签" value="" />
+        <el-option label="未添加标签" :value="0" />
+        <el-option
+          v-for="tag in tags"
+          :key="tag.id"
+          :value="tag.id"
+          :label="`${tag.name} (${tag.count})`"
+        />
+      </el-select>
       <el-select v-model="status" aria-label="收藏状态"
         ><el-option label="全部状态" value="all" /><el-option
           label="尚未下载"
@@ -278,6 +437,20 @@ async function publish(row: Favorite, useMaterial = false) {
               {{ row.title || row.url }}
             </button>
           </div>
+          <p
+            v-if="row.original_title && row.original_title !== row.title"
+            class="favorite-note"
+            :title="row.original_title"
+          >
+            原标题：{{ row.original_title }}
+          </p>
+          <p
+            v-if="row.translated_title && row.translated_title !== row.title"
+            class="favorite-note"
+            :title="row.translated_title"
+          >
+            中文译文：{{ row.translated_title }}
+          </p>
           <a
             class="favorite-url"
             :href="row.url"
@@ -288,6 +461,21 @@ async function publish(row: Favorite, useMaterial = false) {
           <p v-if="row.note" class="favorite-note" :title="row.note">
             {{ row.note }}
           </p>
+          <div
+            v-if="row.tags.length || row.title_warning"
+            class="favorite-labels"
+          >
+            <el-tag v-for="tag in row.tags" :key="tag.id" size="small">{{
+              tag.name
+            }}</el-tag>
+            <el-tag
+              v-if="row.title_warning"
+              type="warning"
+              size="small"
+              :title="row.title_warning"
+              >标题提示</el-tag
+            >
+          </div>
         </template></el-table-column
       >
       <el-table-column label="来源" width="100"
@@ -401,21 +589,70 @@ async function publish(row: Favorite, useMaterial = false) {
           placeholder="粘贴 YouTube、Telegram 或其他视频网页链接"
           maxlength="2000"
       /></el-form-item>
+      <p v-if="fetching" class="muted small" role="status">
+        正在自动读取标题并翻译，可继续选择标签和填写备注…
+      </p>
+      <p v-if="form.title_warning" class="title-warning small" role="status">
+        {{ form.title_warning
+        }}<router-link to="/settings">翻译设置</router-link>
+      </p>
       <el-form-item label="标题"
         ><div class="favorite-name-input">
           <el-input
             v-model="form.title"
             aria-label="收藏标题"
-            placeholder="可手动填写，或读取原视频标题"
+            placeholder="自动读取并优先填入中文译文，也可手动修改"
             maxlength="200"
           /><el-button
             :loading="fetching"
             :disabled="formSource === 'other' || !form.url || fetching"
             @click="fetchTitle"
-            >读取标题</el-button
+            >重新读取并翻译</el-button
           >
         </div></el-form-item
       >
+      <details
+        v-if="form.original_title || form.translated_title"
+        class="favorite-original"
+      >
+        <summary>原标题与中文译文</summary>
+        <p v-if="form.original_title">
+          原标题：{{ form.original_title }}
+          <el-button
+            link
+            type="primary"
+            @click="form.title = form.original_title.slice(0, 200)"
+            >使用原标题</el-button
+          >
+        </p>
+        <p v-if="form.translated_title">
+          中文译文：{{ form.translated_title }}
+          <el-button
+            link
+            type="primary"
+            @click="form.title = form.translated_title.slice(0, 200)"
+            >使用中文译文</el-button
+          >
+        </p>
+      </details>
+      <el-form-item label="标签">
+        <div class="favorite-name-input">
+          <el-select
+            v-model="form.tag_ids"
+            multiple
+            filterable
+            aria-label="收藏标签"
+            placeholder="选择收藏标签，可选多个"
+          >
+            <el-option
+              v-for="tag in tags"
+              :key="tag.id"
+              :value="tag.id"
+              :label="tag.name"
+            /> </el-select
+          ><el-button @click="managingTags = true">管理标签</el-button>
+        </div>
+      </el-form-item>
       <el-form-item label="备注"
         ><el-input
           v-model="form.note"
@@ -434,6 +671,78 @@ async function publish(row: Favorite, useMaterial = false) {
         @click="save"
         >保存收藏</el-button
       ></template
+    >
+  </el-dialog>
+  <el-dialog
+    v-model="managingTags"
+    title="收藏标签管理"
+    width="min(600px,94vw)"
+    append-to-body
+  >
+    <div class="favorite-name-input">
+      <el-input
+        v-model="newTagName"
+        aria-label="新标签名称"
+        placeholder="输入新标签名称"
+        maxlength="30"
+        @keyup.enter="saveTag()"
+      />
+      <el-button
+        type="primary"
+        :loading="tagBusy"
+        :disabled="!newTagName.trim()"
+        @click="saveTag()"
+        >新增标签</el-button
+      >
+    </div>
+    <el-table :data="tags" max-height="400" empty-text="暂无标签，请先新增">
+      <el-table-column label="标签名称" min-width="160"
+        ><template #default="{ row }"
+          ><el-input
+            v-if="tagEditId === row.id"
+            v-model="tagEditName"
+            aria-label="修改标签名称"
+            maxlength="30"
+            @keyup.enter="saveTag(row)"
+          /><span v-else>{{ row.name }}</span></template
+        ></el-table-column
+      >
+      <el-table-column label="收藏数" width="80" prop="count" />
+      <el-table-column label="操作" width="160"
+        ><template #default="{ row }">
+          <template v-if="tagEditId === row.id"
+            ><el-button
+              link
+              type="primary"
+              :disabled="tagBusy || !tagEditName.trim()"
+              @click="saveTag(row)"
+              >保存</el-button
+            ><el-button link @click="tagEditId = null"
+              >取消</el-button
+            ></template
+          >
+          <template v-else
+            ><el-button
+              link
+              :disabled="tagBusy"
+              @click="
+                tagEditId = row.id;
+                tagEditName = row.name;
+              "
+              >重命名</el-button
+            ><el-button
+              link
+              type="danger"
+              :disabled="tagBusy"
+              @click="deleteTag(row)"
+              >删除</el-button
+            ></template
+          >
+        </template></el-table-column
+      >
+    </el-table>
+    <template #footer
+      ><el-button @click="managingTags = false">完成</el-button></template
     >
   </el-dialog>
   <el-dialog
@@ -553,6 +862,38 @@ async function publish(row: Favorite, useMaterial = false) {
 .favorite-name-input > .el-input {
   flex: 1;
   min-width: 0;
+}
+.favorite-name-input > .el-select {
+  flex: 1;
+  min-width: 0;
+}
+.favorites-heading-actions,
+.favorite-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.favorite-labels {
+  margin-top: 5px;
+}
+.favorites-heading-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.favorite-original {
+  margin: 0 0 12px;
+  padding: 8px;
+  background: #f7f9fc;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.favorite-original summary {
+  cursor: pointer;
+  color: #6e8098;
+}
+.favorite-original p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
 }
 .favorite-player {
   width: 100%;

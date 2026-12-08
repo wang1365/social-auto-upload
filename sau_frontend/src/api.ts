@@ -4,6 +4,8 @@ import type { components } from "./api-schema";
 export type Task = components["schemas"]["Task"];
 export type Favorite = components["schemas"]["Favorite"];
 export type FavoritePage = components["schemas"]["FavoritePage"];
+export type FavoriteTag = components["schemas"]["FavoriteTag"];
+export type FavoriteTitle = components["schemas"]["FavoriteTitle"];
 export type Account = components["schemas"]["Account"];
 export type Material = components["schemas"]["Material"];
 export type MaterialPage = components["schemas"]["MaterialPage"];
