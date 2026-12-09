@@ -1986,6 +1986,27 @@ async function assistTitle(action: "translate" | "recommend") {
   flex: 1;
   min-width: min(100%, 420px);
 }
+.workflow-heading :deep(.el-step__main) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+.workflow-heading :deep(.el-step__title) {
+  flex: none;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.workflow-heading :deep(.el-step__description) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  line-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .workflow-status {
   padding: 20px;
 }
