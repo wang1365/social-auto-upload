@@ -177,6 +177,8 @@ def test_collect_preview_download_history_and_publish_prefill(client, cover_vide
             expect(row.get_by_text('结果待核实', exact=True)).to_be_visible()
             client.app_store.update(pub, status='succeeded', result={'confirmed': True})
             page.get_by_role('button', name='刷新', exact=True).click()
+            expect(row).to_have_count(0)
+            page.get_by_role('tab', name='已发布', exact=True).click()
             expect(row.get_by_text('发布过', exact=True)).to_be_visible()
             output = Path(__file__).resolve().parents[1] / '.cache/web-qa'
             output.mkdir(parents=True, exist_ok=True)

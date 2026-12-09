@@ -93,6 +93,7 @@ class PublishBatch(Input):
 
 class DownloadInput(Input):
     url: str = Field(min_length=1, max_length=2000)
+    allow_published: bool = False
     subtitles: bool = False
     preprocess: bool | None = None
     processing_config: dict[str, Any] | None = None
@@ -234,6 +235,7 @@ class TaskCreated(BaseModel):
 
 class FavoriteInput(Input):
     url: str = Field(min_length=1, max_length=2000)
+    allow_published: bool = False
     title: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=2000)
     tag_ids: list[int] = Field(default_factory=list, max_length=50)

@@ -10,7 +10,7 @@ URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
 
 def favorite(client, url=URL):
-    response = client.post('/api/v2/favorites', json={"url": url, "title": "收藏的视频", "note": "准备剪辑"})
+    response = client.post('/api/v2/favorites', json={"url": url, "title": "收藏的视频", "note": "准备剪辑", "allow_published": True})
     assert response.status_code == 201, response.text
     return response.json()
 

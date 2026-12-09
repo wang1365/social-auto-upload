@@ -1205,6 +1205,11 @@ export interface components {
       /** Url */
       url: string;
       /**
+       * Allow Published
+       * @default false
+       */
+      allow_published: boolean;
+      /**
        * Subtitles
        * @default false
        */
@@ -1314,6 +1319,11 @@ export interface components {
     FavoriteInput: {
       /** Url */
       url: string;
+      /**
+       * Allow Published
+       * @default false
+       */
+      allow_published: boolean;
       /**
        * Title
        * @default
@@ -1716,6 +1726,11 @@ export interface components {
       /** Url */
       url: string;
       /**
+       * Allow Published
+       * @default false
+       */
+      allow_published: boolean;
+      /**
        * Subtitles
        * @default false
        */
@@ -1818,6 +1833,11 @@ export interface components {
     YouTubeDownloadInput: {
       /** Url */
       url: string;
+      /**
+       * Allow Published
+       * @default false
+       */
+      allow_published: boolean;
       /**
        * Subtitles
        * @default false
@@ -2030,6 +2050,7 @@ export interface operations {
         page?: number;
         page_size?: number;
         tag_id?: number | null;
+        publication?: "all" | "unpublished" | "published";
       };
       header?: never;
       path?: never;

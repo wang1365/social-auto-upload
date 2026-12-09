@@ -25,6 +25,7 @@ import {
 import { youtubeVideoUrl } from "../youtube-publish";
 import { telegramVideoUrl } from "../telegram-publish";
 import TaskTable from "../components/TaskTable.vue";
+import { withPublishedWarning } from "../published-warning";
 
 const router = useRouter();
 const rows = ref<Favorite[]>([]),
@@ -33,6 +34,7 @@ const rows = ref<Favorite[]>([]),
 const query = ref(""),
   source = ref(""),
   status = ref("all");
+const publication = ref("unpublished");
 const loading = ref(false),
   saving = ref(false),
   fetching = ref(false),
@@ -91,6 +93,7 @@ async function load() {
       q: query.value,
       source: source.value,
       status: status.value,
+      publication: publication.value,
       page: String(page.value),
       page_size: "20",
     });
@@ -104,7 +107,7 @@ async function load() {
     if (current === generation) loading.value = false;
   }
 }
-watch([query, source, status, tagFilter], () => {
+watch([query, source, status, tagFilter, publication], () => {
   page.value = 1;
   clearTimeout(debounce);
   debounce = setTimeout(() => act(load), 250);
@@ -150,8 +153,9 @@ async function save() {
   saving.value = true;
   try {
     await act(async () => {
+      let saved: Favorite | undefined;
       if (editId.value)
-        await api(`/favorites/${editId.value}`, {
+        saved = await api<Favorite>(`/favorites/${editId.value}`, {
           method: "PUT",
           body: JSON.stringify({
             title: form.value.title,
@@ -162,14 +166,26 @@ async function save() {
             title_warning: form.value.title_warning,
           }),
         });
-      else
-        await post<Favorite>("/favorites", {
+      else {
+        const body = {
           ...form.value,
+          tag_ids: [...form.value.tag_ids],
           auto_fetch: false,
-        });
+        };
+        saved = await withPublishedWarning("收藏", (allow_published) =>
+          post<Favorite>("/favorites", { ...body, allow_published }),
+        );
+      }
+      if (!saved) return;
+      if (!editId.value)
+        publication.value = saved.published_at ? "published" : "unpublished";
       editing.value = false;
       ElMessage.success(
-        editId.value ? "收藏已更新" : "已收藏，相同视频链接会自动去重",
+        editId.value
+          ? "收藏已更新"
+          : saved.published_at
+            ? "已收藏至已发布列表"
+            : "已收藏，相同视频链接会自动去重",
       );
       await Promise.all([load(), loadTags()]);
     });
@@ -381,6 +397,7 @@ async function download(row: Favorite) {
   if (downloading.value || row.source === "other") return;
   if (
     row.downloaded_at &&
+    !row.published_at &&
     !(await confirm(
       "该视频曾下载过，是否重新下载？也可直接预览或使用已有素材发布。",
       "重新下载",
@@ -393,12 +410,19 @@ async function download(row: Favorite) {
       const cache = `sau-favorite-download-${row.id}`;
       const key = localStorage.getItem(cache) || crypto.randomUUID();
       localStorage.setItem(cache, key);
-      const result = await post<{ id: string }>(`/${row.source}/downloads`, {
+      const body = {
         url: row.url,
         request_key: key,
         subtitles: false,
         preprocess: false,
-      });
+      };
+      const result = await withPublishedWarning("下载", (allow_published) =>
+        post<{ id: string }>(`/${row.source}/downloads`, {
+          ...body,
+          allow_published,
+        }),
+      );
+      if (!result) return;
       localStorage.removeItem(cache);
       drawerTask.value = result.id;
       await Promise.all([load(), refresh()]);
@@ -444,6 +468,24 @@ async function publish(row: Favorite, useMaterial = false) {
       >
     </div>
   </div>
+  <div class="page-tabs" role="tablist" aria-label="收藏发布状态">
+    <button
+      role="tab"
+      :aria-selected="publication === 'unpublished'"
+      :class="{ active: publication === 'unpublished' }"
+      @click="publication = 'unpublished'"
+    >
+      未发布
+    </button>
+    <button
+      role="tab"
+      :aria-selected="publication === 'published'"
+      :class="{ active: publication === 'published' }"
+      @click="publication = 'published'"
+    >
+      已发布
+    </button>
+  </div>
   <section class="panel favorites-panel">
     <div class="favorites-filters">
       <el-input
@@ -478,11 +520,7 @@ async function publish(row: Favorite, useMaterial = false) {
       <el-select v-model="status" aria-label="收藏状态"
         ><el-option label="全部状态" value="all" /><el-option
           label="尚未下载"
-          value="not_downloaded" /><el-option
-          label="尚未发布"
-          value="not_published" /><el-option
-          label="曾发布成功"
-          value="published"
+          value="not_downloaded"
       /></el-select>
       <el-button :icon="Refresh" :loading="loading" @click="act(load)"
         >刷新</el-button
@@ -491,7 +529,11 @@ async function publish(row: Favorite, useMaterial = false) {
     <el-table
       :data="rows"
       height="100%"
-      empty-text="暂无收藏，点击“收藏视频”添加链接"
+      :empty-text="
+        publication === 'published'
+          ? '暂无已发布的收藏视频'
+          : '暂无未发布收藏，点击“收藏视频”添加链接'
+      "
       class="favorites-table"
     >
       <el-table-column label="收藏视频" min-width="280"

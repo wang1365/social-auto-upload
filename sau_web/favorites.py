@@ -1,6 +1,7 @@
 """Video bookmarks, labels, optional title enrichment and durable source history."""
 from urllib.parse import urlsplit, urlunsplit, parse_qs
 import sqlite3
+from typing import Literal
 
 from fastapi import Query
 from fastapi.responses import Response
@@ -9,6 +10,12 @@ from sau_web import schemas
 from sau_web.store import now, Conflict
 from sau_web.youtube_urls import youtube_video_url, YOUTUBE_HOSTS
 from myUtils.telegram_downloader import telegram_video_url
+
+
+class PublishedVideo(Conflict):
+    def __init__(self, published_at):
+        super().__init__('该视频已有确认成功的发布记录，请确认是否继续')
+        self.published_at = published_at
 
 
 def video_link(value):
@@ -179,6 +186,13 @@ class Favorites:
         history = {r["url"]: dict(r) for r in conn.execute("SELECT * FROM video_link_history")}
         return materials, tasks, history
 
+    def check_published(self, conn, url, allow_published=False):
+        if allow_published:
+            return
+        history = self.snapshot(conn)[2].get(canonical(url), {})
+        if history.get('published_at'):
+            raise PublishedVideo(history['published_at'])
+
     @staticmethod
     def decorate(row, snapshot, tags=None):
         materials, tasks, history = snapshot
@@ -206,7 +220,7 @@ class Favorites:
                 raise KeyError("收藏不存在")
             return self.decorate(row, self.snapshot(conn), favorite_tags(conn, favorite_id))
 
-    def list(self, q, source, status, page, page_size, tag_id=None):
+    def list(self, q, source, status, page, page_size, tag_id=None, publication='all'):
         with self.store.connect() as conn:
             snapshot = self.snapshot(conn)
             tag_map = {}
@@ -218,7 +232,9 @@ class Favorites:
                     and (not source or r["source"] == source)
                     and (status != "not_downloaded" or not r.get("downloaded_at"))
                     and (status != "not_published" or not r.get("published_at"))
-                    and (status != "published" or r.get("published_at"))]
+                    and (status != "published" or r.get("published_at"))
+                    and (publication != 'unpublished' or not r.get('published_at'))
+                    and (publication != 'published' or r.get('published_at'))]
             start = (page - 1) * page_size
             return {"items": rows[start:start + page_size], "total": len(rows), "page": page, "page_size": page_size}
 
@@ -266,19 +282,22 @@ def register_favorite_routes(app, home, store, lock):
     @app.get("/api/v2/favorites", response_model=schemas.FavoritePage)
     def favorites(q: str = Query("", max_length=200), source: str = "", status: str = "all",
                   page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                  tag_id: int | None = Query(None, ge=0)):
-        return library.list(q, source, status, page, page_size, tag_id)
+                  tag_id: int | None = Query(None, ge=0),
+                  publication: Literal['all', 'unpublished', 'published'] = 'all'):
+        return library.list(q, source, status, page, page_size, tag_id, publication)
 
     @app.post("/api/v2/favorites", response_model=schemas.Favorite, status_code=201)
     def add_favorite(body: schemas.FavoriteInput):
         url, source, _ = video_link(body.url)
         metadata = {"original_title": body.original_title, "translated_title": body.translated_title, "title_warning": body.title_warning}
         with store.connect() as conn:
+            library.check_published(conn, url, body.allow_published)
             existing = conn.execute("SELECT id FROM video_favorites WHERE url=?", (url,)).fetchone()
         if not existing and body.auto_fetch and not (body.title or body.original_title or body.translated_title):
             metadata = fetch_favorite_title(url)
         title = body.title or (metadata["translated_title"] or metadata["original_title"])[:200]
         with lock, store.connect() as conn:
+            library.check_published(conn, url, body.allow_published)
             inserted = conn.execute("""INSERT OR IGNORE INTO video_favorites
                 (url,source,title,note,created_at,updated_at,original_title,translated_title,title_warning)
                 VALUES(?,?,?,?,?,?,?,?,?)""",

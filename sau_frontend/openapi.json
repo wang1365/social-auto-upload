@@ -255,6 +255,21 @@
               ],
               "title": "Tag Id"
             }
+          },
+          {
+            "name": "publication",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unpublished",
+                "published"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Publication"
+            }
           }
         ],
         "responses": {
@@ -3344,6 +3359,11 @@
             "minLength": 1,
             "title": "Url"
           },
+          "allow_published": {
+            "type": "boolean",
+            "title": "Allow Published",
+            "default": false
+          },
           "subtitles": {
             "type": "boolean",
             "title": "Subtitles",
@@ -3650,6 +3670,11 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Url"
+          },
+          "allow_published": {
+            "type": "boolean",
+            "title": "Allow Published",
+            "default": false
           },
           "title": {
             "type": "string",
@@ -4638,6 +4663,11 @@
             "minLength": 1,
             "title": "Url"
           },
+          "allow_published": {
+            "type": "boolean",
+            "title": "Allow Published",
+            "default": false
+          },
           "subtitles": {
             "type": "boolean",
             "title": "Subtitles",
@@ -4881,6 +4911,11 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Url"
+          },
+          "allow_published": {
+            "type": "boolean",
+            "title": "Allow Published",
+            "default": false
           },
           "subtitles": {
             "type": "boolean",

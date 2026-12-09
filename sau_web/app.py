@@ -30,7 +30,7 @@ from sau_web.youtube_urls import youtube_video_url
 from myUtils.telegram_downloader import telegram_video_url, diagnose_telegram_error
 from sau_web.audio import AudioLibrary, register_audio_routes
 from sau_web.covers import Covers
-from sau_web.favorites import Favorites, register_favorite_routes
+from sau_web.favorites import Favorites, PublishedVideo, register_favorite_routes
 from sau_web.favorite_preview import register_favorite_preview_routes
 from sau_web.youtube_cookies import browser_cookies_to_netscape
 from sau_core.logos import LogoLibrary
@@ -166,6 +166,11 @@ def create_app(home: Path | None = None, *, start_workers=True):
     @app.exception_handler(Conflict)
     async def conflict(request, exc):
         return JSONResponse({"message": str(exc)}, status_code=409)
+
+    @app.exception_handler(PublishedVideo)
+    async def published_video(request, exc):
+        return JSONResponse({'message': str(exc), 'code': 'video_already_published',
+            'published_at': exc.published_at}, status_code=409)
 
     @app.exception_handler(ValueError)
     async def bad_value(request, exc):
@@ -636,7 +641,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
             body.url
         ) or services().is_playlist_url(body.url):
             error("请输入单个 YouTube 视频链接，暂不支持播放列表")
-        payload = body.model_dump()
+        payload = body.model_dump(exclude={'allow_published'})
         if body.preprocess is None and body.audio_edit:
             payload["preprocess"] = False
             payload.pop("processing_config")
@@ -651,6 +656,8 @@ def create_app(home: Path | None = None, *, start_workers=True):
             payload.pop("processing_config")
         with mutation_lock:
             AudioLibrary(home, store).validate_edit(payload.get("audio_edit"))
+            with store.connect() as conn:
+                Favorites(home, store).check_published(conn, body.url, body.allow_published)
             return queue("download", body.url, payload)
 
     @app.post(API + "/youtube/title-preview", response_model=schemas.TitlePreview)
@@ -742,6 +749,11 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 )
             AudioLibrary(home, store).validate_edit(payload.get("audio_edit"))
             fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            with store.connect() as conn:
+                existing = conn.execute('SELECT 1 FROM web_batches WHERE request_key=?',
+                    (source + ':' + body.request_key,)).fetchone()
+                if not existing:
+                    Favorites(home, store).check_published(conn, url, body.allow_published)
             return {"id": store.create_link_download(body.request_key, fingerprint, payload)}
 
     @app.post(API + "/processing", response_model=schemas.TaskCreated, status_code=202)

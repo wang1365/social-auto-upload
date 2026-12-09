@@ -6,6 +6,7 @@ import { api, post } from "../api";
 import MusicEditor from "../components/MusicEditor.vue";
 import type { AudioEdit } from "../audio-edit";
 import ProcessingOptions from "../components/ProcessingOptions.vue";
+import { withPublishedWarning } from "../published-warning";
 import {
   act,
   date,
@@ -43,19 +44,24 @@ const history = computed(() => {
   );
 });
 async function submit() {
+  if (busy.value) return;
   if (!url.value.trim()) {
     ElMessage.warning("请先输入视频链接");
     return;
   }
   busy.value = true;
   await act(async () => {
-    const result = await post<{ id: string }>("/downloads", {
+    const body = {
       url: url.value,
       subtitles: false,
       preprocess: preprocess.value,
       audio_edit: audioEdit.value,
       processing_config: preprocess.value ? processingConfig.value : undefined,
-    });
+    };
+    const result = await withPublishedWarning("下载", (allow_published) =>
+      post<{ id: string }>("/downloads", { ...body, allow_published }),
+    );
+    if (!result) return;
     dialog.value = false;
     url.value = "";
     drawerTask.value = result.id;
@@ -127,8 +133,8 @@ async function submit() {
           v-model="url"
           placeholder="粘贴 YouTube 单条视频链接"
           clearable
-          @keyup.enter="submit" /></el-form-item
-      >
+          @keyup.enter="submit"
+      /></el-form-item>
       <div class="source-options">
         <el-checkbox v-model="preprocess">下载后预处理</el-checkbox>
         <el-button

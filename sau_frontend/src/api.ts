@@ -28,6 +28,22 @@ export const connection = reactive({
   error: "",
 });
 
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  publishedAt: string;
+  constructor(
+    message: string,
+    status: number,
+    payload: { code?: string; published_at?: string },
+  ) {
+    super(message);
+    this.status = status;
+    this.code = payload.code || "";
+    this.publishedAt = payload.published_at || "";
+  }
+}
+
 async function session() {
   if (!authenticating) {
     authenticating = (async () => {
@@ -80,7 +96,11 @@ export async function api<T>(
   }
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.message || `请求失败（${response.status}）`);
+    throw new ApiError(
+      payload.message || `请求失败（${response.status}）`,
+      response.status,
+      payload,
+    );
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

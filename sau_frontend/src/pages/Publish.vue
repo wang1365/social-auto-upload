@@ -42,6 +42,7 @@ import type { AudioEdit } from "../audio-edit";
 import { restoreYouTubeDraft, youtubeVideoUrl } from "../youtube-publish";
 import { telegramVideoUrl } from "../telegram-publish";
 import CoverPicker from "../components/CoverPicker.vue";
+import { withPublishedWarning } from "../published-warning";
 import { emptyFlow, restoreFlow } from "../publish-flow";
 import PlatformLogo from "../components/PlatformLogo.vue";
 
@@ -492,10 +493,15 @@ async function startSource() {
       "sau-publish-download-request",
       JSON.stringify({ key, content }),
     );
-    const result = await post<{ id: string }>(
-      `/${sourceMode.value}/downloads`,
-      { ...body, request_key: key },
+    const endpoint = `/${sourceMode.value}/downloads`;
+    const result = await withPublishedWarning("下载", (allow_published) =>
+      post<{ id: string }>(endpoint, {
+        ...body,
+        request_key: key,
+        allow_published,
+      }),
     );
+    if (!result) return;
     flow.value.download = {
       id: result.id,
       title: linkDraft.value.title,
@@ -740,10 +746,15 @@ async function submitAutomatic() {
       "sau-publish-auto-request",
       JSON.stringify({ key, content }),
     );
-    await post<{ id: string }>(`/${sourceMode.value}/downloads`, {
-      ...body,
-      request_key: key,
-    });
+    const endpoint = `/${sourceMode.value}/downloads`;
+    const result = await withPublishedWarning("下载", (allow_published) =>
+      post<{ id: string }>(endpoint, {
+        ...body,
+        request_key: key,
+        allow_published,
+      }),
+    );
+    if (!result) return;
     localStorage.removeItem("sau-publish-auto-request");
     linkDraft.value = restoreYouTubeDraft(null);
     draft.value = emptyDraft();
