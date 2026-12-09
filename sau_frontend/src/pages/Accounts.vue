@@ -9,11 +9,11 @@ import {
   confirm,
   drawerTask,
   isActive,
-  platformLetters,
   platformNames,
   refresh,
   state,
 } from "../state";
+import PlatformLogo from "../components/PlatformLogo.vue";
 const query = ref(""),
   platform = ref(0),
   dialog = ref(false),
@@ -171,9 +171,7 @@ async function importCookie(event: Event) {
       ><el-table-column label="账号名称" min-width="240"
         ><template #default="{ row }"
           ><div class="account-cell">
-            <span class="platform-avatar" :class="'platform-' + row.type">{{
-              platformLetters[row.type]
-            }}</span>
+            <PlatformLogo :platform="row.type" />
             <div>
               <strong>{{ row.userName }}</strong>
               <div class="muted small">{{ platformNames[row.type] }}</div>
@@ -270,9 +268,7 @@ async function importCookie(event: Event) {
             :class="{ active: newPlatform === Number(id) }"
             @click="newPlatform = Number(id)"
           >
-            <span class="platform-avatar" :class="'platform-' + id">{{
-              platformLetters[Number(id)]
-            }}</span>{{ label }}
+            <PlatformLogo :platform="Number(id)" />{{ label }}
           </button>
         </div></el-form-item
       ><el-form-item label="账号名称" required
