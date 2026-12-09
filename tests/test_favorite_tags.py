@@ -105,6 +105,7 @@ def test_v5_migration_keeps_favorites_and_backs_up_existing_v4_data(tmp_path):
             ALTER TABLE video_favorites DROP COLUMN original_title;
             ALTER TABLE video_favorites DROP COLUMN translated_title;
             ALTER TABLE video_favorites DROP COLUMN title_warning;
+            ALTER TABLE video_link_history DROP COLUMN manual_published_at;
             PRAGMA user_version=4;""")
         conn.execute("INSERT INTO video_favorites(id,url,source,title,note,created_at,updated_at) VALUES(42,?,'youtube','保留标题','保留备注','t','t')", (URL,))
     store.migrate()
@@ -114,7 +115,7 @@ def test_v5_migration_keeps_favorites_and_backs_up_existing_v4_data(tmp_path):
     with store.connect() as conn:
         row = conn.execute('SELECT * FROM video_favorites WHERE id=42').fetchone()
         assert row['title'] == '保留标题' and row['note'] == '保留备注' and row['original_title'] == ''
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 6
     with sqlite3.connect(backups[0]) as conn:
         assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
         assert conn.execute('SELECT title FROM video_favorites WHERE id=42').fetchone()[0] == '保留标题'

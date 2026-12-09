@@ -187,6 +187,7 @@ sau_web/static/
 db/database.db
 db/database.db-*
 db/database.pre-v2.*.db
+db/database.pre-v6.*.db
 runtime/
 logoFile/
 

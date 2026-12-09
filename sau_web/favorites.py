@@ -14,7 +14,7 @@ from myUtils.telegram_downloader import telegram_video_url
 
 class PublishedVideo(Conflict):
     def __init__(self, published_at):
-        super().__init__('该视频已有确认成功的发布记录，请确认是否继续')
+        super().__init__('该视频已有发布记录，请确认是否继续')
         self.published_at = published_at
 
 
@@ -190,8 +190,9 @@ class Favorites:
         if allow_published:
             return
         history = self.snapshot(conn)[2].get(canonical(url), {})
-        if history.get('published_at'):
-            raise PublishedVideo(history['published_at'])
+        published_at = history.get('published_at') or history.get('manual_published_at')
+        if published_at:
+            raise PublishedVideo(published_at)
 
     @staticmethod
     def decorate(row, snapshot, tags=None):
@@ -205,6 +206,8 @@ class Favorites:
                         and t["status"] in {"unknown", "succeeded"}), publish)
         result = {**dict(row), **{k: v for k, v in history.get(url, {}).items() if k != "url"},
                   "material_id": materials.get(url), "embed_url": video_link(url)[2], "tags": tags or []}
+        result['platform_published_at'] = result.get('published_at')
+        result['published_at'] = result.get('published_at') or result.get('manual_published_at')
         for name, task in (("download", download), ("publish", publish)):
             result[name + "_task_id"] = task["id"] if task else None
             status = task["status"] if task else None
@@ -308,6 +311,23 @@ def register_favorite_routes(app, home, store, lock):
 
     @app.get("/api/v2/favorites/{favorite_id}", response_model=schemas.Favorite)
     def favorite(favorite_id: int):
+        return library.get(favorite_id)
+
+    @app.put('/api/v2/favorites/{favorite_id}/publication', response_model=schemas.Favorite)
+    def favorite_publication(favorite_id: int, body: schemas.FavoritePublicationInput):
+        with lock, store.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            row = conn.execute('SELECT url FROM video_favorites WHERE id=?', (favorite_id,)).fetchone()
+            if not row:
+                raise KeyError('收藏不存在')
+            if body.published:
+                conn.execute('''INSERT INTO video_link_history(url,manual_published_at) VALUES(?,?)
+                    ON CONFLICT(url) DO UPDATE SET manual_published_at=COALESCE(video_link_history.manual_published_at,excluded.manual_published_at)''',
+                    (row['url'], now()))
+            else:
+                conn.execute('UPDATE video_link_history SET manual_published_at=NULL WHERE url=?', (row['url'],))
+            conn.execute('UPDATE video_favorites SET updated_at=? WHERE id=?', (now(), favorite_id))
+        store.event(None, 'favorites', {'id': favorite_id})
         return library.get(favorite_id)
 
     @app.put("/api/v2/favorites/{favorite_id}", response_model=schemas.Favorite)

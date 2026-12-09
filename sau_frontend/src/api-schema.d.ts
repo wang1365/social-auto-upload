@@ -94,6 +94,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/favorites/{favorite_id}/publication": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Favorite Publication */
+    put: operations["favorite_publication_api_v2_favorites__favorite_id__publication_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/favorites/{favorite_id}/history": {
     parameters: {
       query?: never;
@@ -1261,6 +1278,10 @@ export interface components {
       downloaded_at?: string | null;
       /** Published At */
       published_at?: string | null;
+      /** Manual Published At */
+      manual_published_at?: string | null;
+      /** Platform Published At */
+      platform_published_at?: string | null;
       /** Material Id */
       material_id?: number | null;
       /** Download Status */
@@ -1375,6 +1396,11 @@ export interface components {
        * @default false
        */
       refresh: boolean;
+    };
+    /** FavoritePublicationInput */
+    FavoritePublicationInput: {
+      /** Published */
+      published: boolean;
     };
     /** FavoriteTag */
     FavoriteTag: {
@@ -2194,6 +2220,41 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  favorite_publication_api_v2_favorites__favorite_id__publication_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        favorite_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FavoritePublicationInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Favorite"];
+        };
       };
       /** @description Validation Error */
       422: {

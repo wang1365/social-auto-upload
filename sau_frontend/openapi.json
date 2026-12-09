@@ -448,6 +448,55 @@
         }
       }
     },
+    "/api/v2/favorites/{favorite_id}/publication": {
+      "put": {
+        "summary": "Favorite Publication",
+        "operationId": "favorite_publication_api_v2_favorites__favorite_id__publication_put",
+        "parameters": [
+          {
+            "name": "favorite_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Favorite Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoritePublicationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Favorite"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/favorites/{favorite_id}/history": {
       "get": {
         "summary": "Favorite History",
@@ -3496,6 +3545,28 @@
             ],
             "title": "Published At"
           },
+          "manual_published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Published At"
+          },
+          "platform_published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Published At"
+          },
           "material_id": {
             "anyOf": [
               {
@@ -3769,6 +3840,20 @@
         "additionalProperties": false,
         "type": "object",
         "title": "FavoritePreviewInput"
+      },
+      "FavoritePublicationInput": {
+        "properties": {
+          "published": {
+            "type": "boolean",
+            "title": "Published"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "published"
+        ],
+        "title": "FavoritePublicationInput"
       },
       "FavoriteTag": {
         "properties": {

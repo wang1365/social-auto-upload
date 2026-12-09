@@ -280,6 +280,10 @@ class FavoritePreviewInput(Input):
     refresh: bool = False
 
 
+class FavoritePublicationInput(Input):
+    published: bool
+
+
 class FavoriteTitle(BaseModel):
     original_title: str = ""
     translated_title: str = ""
@@ -300,6 +304,8 @@ class Favorite(BaseModel):
     updated_at: str
     downloaded_at: str | None = None
     published_at: str | None = None
+    manual_published_at: str | None = None
+    platform_published_at: str | None = None
     material_id: int | None = None
     download_status: Status | None = None
     publish_status: Status | None = None

@@ -39,6 +39,7 @@ const loading = ref(false),
   saving = ref(false),
   fetching = ref(false),
   downloading = ref(0);
+const marking = ref(0);
 const editing = ref(false),
   editId = ref<number | null>(null);
 const emptyForm = () => ({
@@ -440,7 +441,7 @@ async function publish(row: Favorite, useMaterial = false) {
   if (
     row.published_at &&
     !(await confirm(
-      "该视频已有成功发布记录，是否继续进入发布编辑？",
+      "该视频已有发布记录，是否继续进入发布编辑？",
       "视频曾发布过",
     ))
   )
@@ -452,6 +453,37 @@ async function publish(row: Favorite, useMaterial = false) {
     );
     await router.push("/publish");
   } else await router.push({ path: "/publish", query: { favorite: row.id } });
+}
+async function markPublished(row: Favorite, published: boolean) {
+  if (marking.value) return;
+  marking.value = row.id;
+  try {
+    if (
+      !(await confirm(
+        published
+          ? "确认这个视频已通过手机等方式发布？标记后会移入“已发布”列表，也可以撤销。"
+          : "撤销这个视频的手动发布标记？平台已确认的发布记录会保留。",
+        published ? "手动标记已发布" : "撤销手动标记",
+      ))
+    )
+      return;
+    await act(async () => {
+      const saved = await api<Favorite>(`/favorites/${row.id}/publication`, {
+        method: "PUT",
+        body: JSON.stringify({ published }),
+      });
+      ElMessage.success(
+        published
+          ? "已手动标记，可在“已发布”列表查看"
+          : saved.platform_published_at
+            ? "手动标记已撤销，平台发布记录已保留"
+            : "已撤销手动标记，视频已回到“未发布”列表",
+      );
+      await load();
+    });
+  } finally {
+    marking.value = 0;
+  }
 }
 </script>
 
@@ -616,7 +648,9 @@ async function publish(row: Favorite, useMaterial = false) {
             size="small"
             >{{
               row.published_at
-                ? "发布过"
+                ? row.manual_published_at && !row.platform_published_at
+                  ? "手动已发布"
+                  : "发布过"
                 : row.publish_status === "unknown"
                   ? "结果待核实"
                   : "未确认发布"
@@ -625,9 +659,34 @@ async function publish(row: Favorite, useMaterial = false) {
           <div v-if="row.publish_status" class="small muted">
             任务：{{ statusLabels[row.publish_status] }}
           </div>
-          <span v-if="row.published_at" class="small muted">{{
-            date(row.published_at)
-          }}</span>
+          <span
+            v-if="row.published_at"
+            class="small muted favorite-publication-date"
+            >{{ date(row.published_at) }}</span
+          >
+          <div
+            v-if="row.manual_published_at && row.platform_published_at"
+            class="small muted"
+          >
+            含手动标记
+          </div>
+          <el-button
+            v-if="!row.published_at"
+            link
+            type="success"
+            size="small"
+            :disabled="!!marking"
+            @click="markPublished(row, true)"
+            >标记已发布</el-button
+          >
+          <el-button
+            v-else-if="row.manual_published_at"
+            link
+            size="small"
+            :disabled="!!marking"
+            @click="markPublished(row, false)"
+            >撤销手动标记</el-button
+          >
         </template></el-table-column
       >
       <el-table-column label="操作" width="300"
@@ -1032,6 +1091,10 @@ async function publish(row: Favorite, useMaterial = false) {
 }
 .favorite-labels {
   margin-top: 5px;
+}
+.favorite-publication-date {
+  display: block;
+  white-space: nowrap;
 }
 .favorites-heading-actions .el-button + .el-button {
   margin-left: 0;

@@ -124,6 +124,17 @@ class Store:
                     PRAGMA user_version=5;
                     COMMIT;
                 """)
+            if version < 6:
+                if version >= 5:
+                    backup = self.database.with_name(f"database.pre-v6.{uuid.uuid4().hex[:8]}.db")
+                    with closing(sqlite3.connect(backup)) as destination:
+                        conn.backup(destination)
+                conn.executescript("""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE video_link_history ADD COLUMN manual_published_at TEXT;
+                    PRAGMA user_version=6;
+                    COMMIT;
+                """)
 
     @staticmethod
     def decode(row):
