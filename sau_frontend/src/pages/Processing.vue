@@ -135,7 +135,7 @@ function restoreConfig() {
   <div class="page-heading">
     <div>
       <h1>视频处理</h1>
-      <p>去水印、调整画面与配乐，处理后生成新视频。</p>
+      <p>去水印、添加 Logo、调整画面与配乐，处理后生成新视频。</p>
     </div>
     <div class="heading-actions">
       <el-button
@@ -245,7 +245,7 @@ function restoreConfig() {
         <div class="processor-visual-switch">
           <div>
             <strong>画面预处理</strong>
-            <p class="muted small">去水印、裁剪、变速、滤镜等</p>
+            <p class="muted small">去水印、Logo 水印、裁剪、变速、滤镜等</p>
           </div>
           <el-switch v-model="visual" aria-label="画面预处理" />
         </div>

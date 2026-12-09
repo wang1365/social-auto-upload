@@ -33,6 +33,8 @@ from sau_web.covers import Covers
 from sau_web.favorites import Favorites, register_favorite_routes
 from sau_web.favorite_preview import register_favorite_preview_routes
 from sau_web.youtube_cookies import browser_cookies_to_netscape
+from sau_core.logos import LogoLibrary
+from sau_web.logos import register_logo_routes
 
 API = "/api/v2"
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".webm", ".flv", ".wmv"}
@@ -53,6 +55,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
         services = configure(home)
         store.migrate()
         services.ensure_runtime_schema()
+        LogoLibrary(home).initialize()
         with store.connect() as conn:
             Favorites(home, store).snapshot(conn)
         app.state.services = services
@@ -75,6 +78,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
     app.state.store, app.state.runtime = store, runtime
     register_favorite_routes(app, home, store, mutation_lock)
     register_favorite_preview_routes(app, home, store, mutation_lock)
+    register_logo_routes(app, home, mutation_lock)
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"],
@@ -169,6 +173,10 @@ def create_app(home: Path | None = None, *, start_workers=True):
 
     def services():
         return app.state.services
+
+    def processing_config(value):
+        config = services().normalize_video_processing_config(value)
+        return LogoLibrary(home).validate_config(config)
 
     def account(account_id):
         with store.connect() as conn:
@@ -596,7 +604,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
     def processing_preview(body: schemas.ProcessingPreviewInput):
         with mutation_lock:
             row, _path = material_path(body.material_id)
-            config = services().normalize_video_processing_config(
+            config = processing_config(
                 body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
             )
             payload = {"processing_preview": True, "config": config}
@@ -636,7 +644,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
             payload.pop("preprocess")
             payload.pop("processing_config")
         elif body.preprocess:
-            payload["processing_config"] = services().normalize_video_processing_config(
+            payload["processing_config"] = processing_config(
                 body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
             )
         else:
@@ -729,7 +737,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
             if telegram:
                 payload["source"] = "telegram"
             if body.preprocess:
-                payload["processing_config"] = services().normalize_video_processing_config(
+                payload["processing_config"] = processing_config(
                     body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
                 )
             AudioLibrary(home, store).validate_edit(payload.get("audio_edit"))
@@ -747,7 +755,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 row["filename"],
                 {
                     "material_id": row["id"],
-                    "config": services().normalize_video_processing_config(body.processing_config or services().get_video_processing_settings()) if body.preprocess else None,
+                    "config": processing_config(body.processing_config if body.processing_config is not None else services().get_video_processing_settings()) if body.preprocess else None,
                     "audio_edit": AudioLibrary(home, store).validate_edit(body.audio_edit.model_dump() if body.audio_edit else None),
                     "workflow": body.workflow,
                 },
@@ -849,6 +857,8 @@ def create_app(home: Path | None = None, *, start_workers=True):
 
     @app.put(API + "/settings")
     def save_settings(body: schemas.SettingsInput):
+        if body.videoProcessing is not None:
+            processing_config(body.videoProcessing)
         return (
             services()
             .SettingsService()

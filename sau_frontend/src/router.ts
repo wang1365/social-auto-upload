@@ -29,6 +29,11 @@ export const router = createRouter({
       component: () => import("./pages/Processing.vue"),
     },
     {
+      path: "/logos",
+      name: "Logo 水印",
+      component: () => import("./pages/Logos.vue"),
+    },
+    {
       path: "/music",
       name: "音乐库",
       component: () => import("./pages/Music.vue"),

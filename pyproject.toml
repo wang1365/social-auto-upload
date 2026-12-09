@@ -38,6 +38,7 @@ include = ["sau_core*", "sau_web*", "uploader*", "utils*", "myUtils*"]
 
 [tool.setuptools.package-data]
 utils = ["stealth.min.js"]
+sau_core = ["assets/*.png"]
 sau_web = ["static/*", "static/assets/*", "browser_helper/*"]
 
 [project.optional-dependencies]

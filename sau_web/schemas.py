@@ -21,6 +21,32 @@ class LoginInput(Input):
     headed: bool = False
 
 
+class LogoStyle(Input):
+    text: str = Field(default='阿拉斯加牛', min_length=1, max_length=24)
+    template: Literal['alpine', 'badge', 'minimal'] = 'alpine'
+    foreground: str = Field(default='#FFFFFF', pattern=r'^#[0-9a-fA-F]{6}$')
+    accent: str = Field(default='#67E8F9', pattern=r'^#[0-9a-fA-F]{6}$')
+    background: str = Field(default='#123047', pattern=r'^#[0-9a-fA-F]{6}$')
+    backgroundEnabled: bool = False
+
+
+class LogoInput(Input):
+    name: str = Field(min_length=1, max_length=80)
+    style: LogoStyle
+    image: str = Field(max_length=2_800_000)
+
+
+class Logo(BaseModel):
+    id: str
+    name: str
+    style: LogoStyle
+    asset_id: str
+    width: int
+    height: int
+    created_at: str
+    updated_at: str
+
+
 class AudioEdit(Input):
     audio_id: int = Field(gt=0)
     mode: Literal["mix", "replace"] = "mix"

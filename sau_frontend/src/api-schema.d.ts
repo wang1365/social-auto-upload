@@ -145,6 +145,59 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/logos": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Logos */
+    get: operations["logos_api_v2_logos_get"];
+    put?: never;
+    /** Create Logo */
+    post: operations["create_logo_api_v2_logos_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/logos/{logo_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update Logo */
+    put: operations["update_logo_api_v2_logos__logo_id__put"];
+    post?: never;
+    /** Delete Logo */
+    delete: operations["delete_logo_api_v2_logos__logo_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/logo-images/{asset_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Logo Image */
+    get: operations["logo_image_api_v2_logo_images__asset_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/health": {
     parameters: {
       query?: never;
@@ -1396,6 +1449,66 @@ export interface components {
        */
       headed: boolean;
     };
+    /** Logo */
+    Logo: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      style: components["schemas"]["LogoStyle"];
+      /** Asset Id */
+      asset_id: string;
+      /** Width */
+      width: number;
+      /** Height */
+      height: number;
+      /** Created At */
+      created_at: string;
+      /** Updated At */
+      updated_at: string;
+    };
+    /** LogoInput */
+    LogoInput: {
+      /** Name */
+      name: string;
+      style: components["schemas"]["LogoStyle"];
+      /** Image */
+      image: string;
+    };
+    /** LogoStyle */
+    LogoStyle: {
+      /**
+       * Text
+       * @default 阿拉斯加牛
+       */
+      text: string;
+      /**
+       * Template
+       * @default alpine
+       * @enum {string}
+       */
+      template: "alpine" | "badge" | "minimal";
+      /**
+       * Foreground
+       * @default #FFFFFF
+       */
+      foreground: string;
+      /**
+       * Accent
+       * @default #67E8F9
+       */
+      accent: string;
+      /**
+       * Background
+       * @default #123047
+       */
+      background: string;
+      /**
+       * Backgroundenabled
+       * @default false
+       */
+      backgroundEnabled: boolean;
+    };
     /** Material */
     Material: {
       /** Id */
@@ -2144,6 +2257,154 @@ export interface operations {
       header?: never;
       path: {
         task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  logos_api_v2_logos_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Logo"][];
+        };
+      };
+    };
+  };
+  create_logo_api_v2_logos_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LogoInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Logo"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_logo_api_v2_logos__logo_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        logo_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LogoInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Logo"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_logo_api_v2_logos__logo_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        logo_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  logo_image_api_v2_logo_images__asset_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        asset_id: string;
       };
       cookie?: never;
     };

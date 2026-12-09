@@ -4,6 +4,7 @@ import { processingGroups } from "../processing-options";
 import { api, post, prefix, type Task } from "../api";
 import { act } from "../state";
 import WatermarkOptions from "./WatermarkOptions.vue";
+import LogoOptions from "./LogoOptions.vue";
 const config = defineModel<Record<string, any>>({ required: true });
 const props = defineProps<{ materialId?: number }>();
 const preview = ref(""),
@@ -79,6 +80,7 @@ async function generatePreview() {
       </el-select>
     </div>
     <WatermarkOptions v-model="config" :material-id="materialId" />
+    <LogoOptions v-model="config" :material-id="materialId" />
     <section
       v-for="group in processingGroups"
       :key="group.key"
@@ -115,7 +117,7 @@ async function generatePreview() {
     <el-button :loading="generating" @click="generatePreview"
       >生成前 10 秒预处理预览</el-button
     >
-    <span class="muted small">包含去水印及本次画面处理参数</span>
+    <span class="muted small">包含去水印、Logo 水印及本次画面处理参数</span>
   </div>
   <el-dialog
     v-model="previewOpen"

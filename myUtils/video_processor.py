@@ -1,6 +1,7 @@
 import json
 import math
 import random
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,6 +31,8 @@ DEFAULT_VIDEO_PROCESSING_CONFIG = {
     "hardwareMode": "cpu",
     "watermarkEnabled": False,
     "watermarkRegions": [],
+    "logoEnabled": False,
+    "logoOverlay": None,
 }
 
 
@@ -99,9 +102,13 @@ def normalize_video_processing_config(payload=None):
         "hardwareMode": payload.get("hardwareMode") if payload.get("hardwareMode") in {"cpu", "gpu"} else "cpu",
         "watermarkEnabled": coerce_bool(payload.get("watermarkEnabled"), False),
         "watermarkRegions": normalize_watermark_regions(payload.get("watermarkRegions", [])),
+        "logoEnabled": coerce_bool(payload.get("logoEnabled"), False),
+        "logoOverlay": normalize_logo_overlay(payload.get("logoOverlay")),
     }
     if config["watermarkEnabled"] and not config["watermarkRegions"]:
         raise ValueError("请先添加需要去除的水印区域")
+    if config["logoEnabled"] and not config["logoOverlay"]:
+        raise ValueError("请先选择 Logo 水印")
 
     for lower_key, upper_key in [
         ("trimHeadMin", "trimHeadMax"),
@@ -113,6 +120,35 @@ def normalize_video_processing_config(payload=None):
             config[lower_key], config[upper_key] = config[upper_key], config[lower_key]
 
     return config
+
+
+def normalize_logo_overlay(overlay):
+    if overlay is None:
+        return None
+    if not isinstance(overlay, dict) or not re.fullmatch(r'[0-9a-f]{32}', str(overlay.get('assetId', ''))):
+        raise ValueError('请选择有效的 Logo 水印')
+    normalized = {'assetId': overlay['assetId']}
+    for key, default, minimum, maximum in [('x', 3, 0, 100), ('y', 3, 0, 100),
+            ('width', 22, 2, 100), ('opacity', 85, 0, 100)]:
+        try:
+            value = float(overlay.get(key, default))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError('Logo 位置、大小和透明度必须为有效数字') from None
+        if not math.isfinite(value) or not minimum <= value <= maximum:
+            raise ValueError('Logo 位置、大小或透明度超出范围')
+        normalized[key] = round(value, 4)
+    return normalized
+
+
+def logo_geometry(overlay, video_width, video_height, image_width, image_height):
+    width = max(1, min(round(video_width * overlay['width'] / 100), video_width))
+    height = max(1, round(width * image_height / image_width))
+    if height > video_height:
+        height = video_height
+        width = max(1, round(height * image_width / image_height))
+    x = min(round(video_width * overlay['x'] / 100), video_width - width)
+    y = min(round(video_height * overlay['y'] / 100), video_height - height)
+    return width, height, max(0, x), max(0, y)
 
 
 def normalize_watermark_regions(regions):
@@ -239,7 +275,7 @@ def output_has_video(output_path: Path) -> bool:
     return metadata["width"] > 0 and metadata["height"] > 0
 
 
-def process_video(input_path: Path, output_path: Path, config, seed=None, progress_callback=None, max_duration=None):
+def process_video(input_path: Path, output_path: Path, config, seed=None, progress_callback=None, max_duration=None, logo_path=None):
     if not input_path.exists():
         raise FileNotFoundError(f"video file not found: {input_path}")
 
@@ -283,19 +319,39 @@ def process_video(input_path: Path, output_path: Path, config, seed=None, progre
         f"{output_duration:.3f}",
         "-i",
         str(input_path),
-        "-map",
-        "0:v:0",
-        "-map",
-        "0:a?",
-        "-vf",
-        video_filter,
+    ]
+    if normalized_config['logoEnabled']:
+        import cv2
+        import numpy as np
+        if logo_path is None or not Path(logo_path).is_file():
+            raise ValueError('Logo 图片不存在，请重新选择')
+        pixels = cv2.imdecode(np.fromfile(logo_path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        if pixels is None:
+            raise ValueError('Logo 图片无法读取')
+        overlay = normalized_config['logoOverlay']
+        logo_width, logo_height, x, y = logo_geometry(overlay, metadata['width'], metadata['height'], pixels.shape[1], pixels.shape[0])
+        # Overlay last, so crop/filter changes do not move or tint the Logo.
+        graph = (f'[0:v]{video_filter},setsar=1[base];'
+            f'[1:v]scale={logo_width}:{logo_height},format=rgba,colorchannelmixer=aa={overlay["opacity"] / 100:.6f}[logo];'
+            f'[base][logo]overlay=x={x}:y={y}:eof_action=repeat:format=auto,format=yuv420p[visual]')
+        command.extend(['-i', str(logo_path), '-filter_complex', graph, '-map', '[visual]', '-map', '0:a?'])
+    else:
+        command.extend([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a?",
+            "-vf",
+            video_filter,
+        ])
+    command.extend([
         "-c:v",
         encoder,
         "-pix_fmt",
         "yuv420p",
         "-movflags",
         "+faststart",
-    ]
+    ])
     if metadata["has_audio"]:
         if normalized_config.get("speedEnabled", True) and abs(speed - 1) > 0.001:
             command.extend(["-filter:a", f"atempo={speed:.6f}"])
@@ -325,6 +381,7 @@ def process_video(input_path: Path, output_path: Path, config, seed=None, progre
             "speed": round(speed, 4),
             "encoder": encoder,
             "watermarkRegions": normalized_config["watermarkRegions"] if normalized_config["watermarkEnabled"] else [],
+            "logoOverlay": normalized_config['logoOverlay'] if normalized_config['logoEnabled'] else None,
         },
         "command": command,
     }

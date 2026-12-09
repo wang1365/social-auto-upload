@@ -336,10 +336,11 @@ def register_audio_routes(app, home, store, lock, services, material_path, queue
     @app.post("/api/v2/audio-previews", response_model=schemas.TaskCreated, status_code=202)
     def audio_preview(body: schemas.AudioPreviewInput):
         with lock:
+            from sau_core.logos import LogoLibrary
             row, path = material_path(body.material_id)
             edit = library().validate_edit(body.audio_edit.model_dump())
             payload = {"material_id": body.material_id, "audio_edit": edit, "audio_preview": True,
-                "config": services().normalize_video_processing_config(body.processing_config or services().get_video_processing_settings()) if body.preprocess else None}
+                "config": LogoLibrary(home).validate_config(services().normalize_video_processing_config(body.processing_config if body.processing_config is not None else services().get_video_processing_settings())) if body.preprocess else None}
             digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
             payload["cache_key"] = digest
             for task in store.list(kind="preview", limit=10000):

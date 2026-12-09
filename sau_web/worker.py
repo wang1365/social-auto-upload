@@ -306,6 +306,13 @@ class Worker:
             result={"confirmed": True},
         )
 
+    def logo_options(self):
+        config = self.task['payload'].get('config') or {}
+        if not config.get('logoEnabled'):
+            return {}
+        from sau_core.logos import LogoLibrary
+        return {'logo_path': LogoLibrary(self.home).path(config['logoOverlay']['assetId'])}
+
     def preview(self):
         if self.task["payload"].get("favorite_preview"):
             from sau_web.favorite_preview import prepare_favorite_preview
@@ -322,7 +329,7 @@ class Worker:
             temporary = directory / (self.id + ".partial.mp4")
             self.update(phase="正在生成预处理预览")
             try:
-                process_video(source, temporary, self.task["payload"]["config"], seed=key, max_duration=10)
+                process_video(source, temporary, self.task["payload"]["config"], seed=key, max_duration=10, **self.logo_options())
                 temporary.replace(target)
             finally:
                 temporary.unlink(missing_ok=True)
@@ -341,7 +348,7 @@ class Worker:
                     from myUtils.video_processor import process_video
                     source = self.services.safe_relative_file(self.services.VIDEO_DIR, material["file_path"])
                     rendered = Path(temporary) / "visual.mp4"
-                    process_video(source, rendered, config, seed=self.task["payload"]["cache_key"], max_duration=20)
+                    process_video(source, rendered, config, seed=self.task["payload"]["cache_key"], max_duration=20, **self.logo_options())
                     # Preview inputs remain inside VIDEO_DIR's path guard.
                     from myUtils.audio_mixer import render_music
                     asset = library.get(self.task["payload"]["audio_edit"]["audio_id"])

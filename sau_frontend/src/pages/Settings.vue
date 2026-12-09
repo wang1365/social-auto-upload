@@ -12,6 +12,7 @@ import {
 import { act, confirm } from "../state";
 import { processingGroups as groups } from "../processing-options";
 import WatermarkOptions from "../components/WatermarkOptions.vue";
+import LogoOptions from "../components/LogoOptions.vue";
 interface Settings {
   downloadProxy: string;
   youtubeCookieConfigured: boolean;
@@ -468,6 +469,7 @@ async function clearCookie() {
         <WatermarkOptions
           v-model="settings.videoProcessing"
           class="settings-watermark" />
+        <LogoOptions v-model="settings.videoProcessing" />
         <el-collapse v-model="advanced" class="processing-collapse"
           ><el-collapse-item title="高级处理参数" name="advanced"
             ><div

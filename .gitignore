@@ -188,6 +188,7 @@ db/database.db
 db/database.db-*
 db/database.pre-v2.*.db
 runtime/
+logoFile/
 
 # 临时文件夹
 .omx/

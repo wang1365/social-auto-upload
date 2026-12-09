@@ -721,7 +721,11 @@ class ProcessingService:
                 self._update_task(task_id, progress_percent=percent, progress_text=text)
                 self._emit(callback, self.get_task(task_id))
 
-            result = process_video(source_path, output_path, task["config"], progress_callback=on_progress)
+            logo_options = {}
+            if task['config'].get('logoEnabled'):
+                from sau_core.logos import LogoLibrary
+                logo_options['logo_path'] = LogoLibrary(VIDEO_DIR.parent).path(task['config']['logoOverlay']['assetId'])
+            result = process_video(source_path, output_path, task["config"], progress_callback=on_progress, **logo_options)
             material_id = create_material_record(
                 filename=output_filename,
                 filepath=output_relative,
