@@ -13,6 +13,7 @@ import { act, confirm } from "../state";
 import { processingGroups as groups } from "../processing-options";
 import WatermarkOptions from "../components/WatermarkOptions.vue";
 import LogoOptions from "../components/LogoOptions.vue";
+import "../processing-layout.css";
 interface Settings {
   downloadProxy: string;
   youtubeCookieConfigured: boolean;
@@ -434,80 +435,127 @@ async function clearCookie() {
             >恢复默认</el-button
           >
         </div>
-        <div class="setting-switch">
-          <div>
-            <strong>下载后自动处理</strong>
-            <p>下载完成后自动创建视频处理任务</p>
-          </div>
-          <el-switch v-model="settings.videoProcessing.autoProcess" />
-        </div>
-        <div class="setting-switch">
-          <div>
-            <strong>同时处理数量</strong>
-            <p>数量越高，对电脑性能要求越高</p>
-          </div>
-          <el-input-number
-            v-model="settings.videoProcessing.maxConcurrent"
-            :min="1"
-            :max="8"
-            controls-position="right"
-          />
-        </div>
-        <div class="setting-switch">
-          <div>
-            <strong>处理方式</strong>
-            <p>显卡加速需要本机具备相应编码支持</p>
-          </div>
-          <el-select
-            v-model="settings.videoProcessing.hardwareMode"
-            style="width: 170px"
-            ><el-option label="处理器（CPU）" value="cpu" /><el-option
-              label="显卡加速（GPU）"
-              value="gpu"
-          /></el-select>
-        </div>
-        <WatermarkOptions
-          v-model="settings.videoProcessing"
-          class="settings-watermark" />
-        <LogoOptions v-model="settings.videoProcessing" />
-        <el-collapse v-model="advanced" class="processing-collapse"
-          ><el-collapse-item title="高级处理参数" name="advanced"
-            ><div
-              v-for="group in groups"
-              :key="group.key"
-              class="processing-group"
-            >
-              <div class="setting-switch">
-                <div>
-                  <strong>{{ group.label }}</strong>
-                  <p>{{ group.hint }}</p>
-                </div>
-                <el-switch v-model="settings.videoProcessing[group.key]" />
-              </div>
+        <div class="processing-layout settings-processing-layout">
+          <div class="processing-option-card">
+            <div class="setting-switch">
               <div
-                v-if="settings.videoProcessing[group.key]"
-                class="parameter-grid"
+                class="processing-option-label"
+                title="下载完成后自动创建视频处理任务"
               >
-                <label v-for="field in group.fields" :key="field.key"
-                  ><span>{{ field.label }}</span
-                  ><el-input-number
-                    v-model="settings.videoProcessing[field.key]"
-                    :min="field.min"
-                    :max="field.max"
-                    :step="field.step"
-                    controls-position="right"
-                  /><span>{{ field.unit }}</span></label
+                <strong>下载后自动处理</strong>
+                <span class="processing-option-hint"
+                  >下载完成后自动创建视频处理任务</span
                 >
               </div>
+              <el-switch v-model="settings.videoProcessing.autoProcess" />
             </div>
+          </div>
+          <div class="processing-option-card">
             <div class="setting-switch">
-              <div>
-                <strong>扫光效果</strong>
-                <p>为画面添加轻微扫光</p>
+              <div
+                class="processing-option-label"
+                title="数量越高，对电脑性能要求越高"
+              >
+                <strong>同时处理数量</strong>
+                <span class="processing-option-hint"
+                  >数量越高，对电脑性能要求越高</span
+                >
               </div>
-              <el-switch
-                v-model="settings.videoProcessing.lightSweep"
-              /></div></el-collapse-item></el-collapse
+              <el-input-number
+                v-model="settings.videoProcessing.maxConcurrent"
+                :min="1"
+                :max="8"
+                controls-position="right"
+                size="small"
+                style="width: 80px; flex: none"
+              />
+            </div>
+          </div>
+          <div class="processing-option-card">
+            <div class="setting-switch">
+              <div
+                class="processing-option-label"
+                title="显卡加速需要本机具备相应编码支持"
+              >
+                <strong>处理方式</strong>
+                <span class="processing-option-hint"
+                  >显卡加速需要本机具备相应编码支持</span
+                >
+              </div>
+              <el-select
+                v-model="settings.videoProcessing.hardwareMode"
+                style="width: 150px; flex: none"
+                size="small"
+                ><el-option label="处理器（CPU）" value="cpu" /><el-option
+                  label="显卡加速（GPU）"
+                  value="gpu"
+              /></el-select>
+            </div>
+          </div>
+          <div
+            class="processing-option-card processing-option-card-watermark"
+            :class="{
+              'is-expanded': settings.videoProcessing.watermarkEnabled,
+            }"
+          >
+            <WatermarkOptions v-model="settings.videoProcessing" />
+          </div>
+          <div
+            class="processing-option-card processing-option-card-logo"
+            :class="{ 'is-expanded': settings.videoProcessing.logoEnabled }"
+          >
+            <LogoOptions v-model="settings.videoProcessing" />
+          </div>
+        </div>
+        <el-collapse v-model="advanced" class="processing-collapse"
+          ><el-collapse-item title="高级处理参数" name="advanced"
+            ><div class="processing-layout">
+              <div
+                v-for="group in groups"
+                :key="group.key"
+                class="processing-option-card"
+                :class="{
+                  'processing-option-card-trim': group.key === 'trimEnabled',
+                }"
+              >
+                <div class="setting-switch">
+                  <div class="processing-option-label" :title="group.hint">
+                    <strong>{{ group.label }}</strong>
+                    <span class="processing-option-hint">{{ group.hint }}</span>
+                  </div>
+                  <el-switch v-model="settings.videoProcessing[group.key]" />
+                </div>
+                <div
+                  v-if="settings.videoProcessing[group.key]"
+                  class="parameter-grid"
+                >
+                  <label v-for="field in group.fields" :key="field.key"
+                    ><span>{{ field.label }}</span
+                    ><el-input-number
+                      v-model="settings.videoProcessing[field.key]"
+                      :min="field.min"
+                      :max="field.max"
+                      :step="field.step"
+                      controls-position="right"
+                      size="small"
+                    /><span>{{ field.unit }}</span></label
+                  >
+                </div>
+              </div>
+              <div class="processing-option-card processing-option-card-switch">
+                <div class="setting-switch">
+                  <div
+                    class="processing-option-label"
+                    title="为画面添加轻微扫光"
+                  >
+                    <strong>扫光效果</strong>
+                    <span class="processing-option-hint"
+                      >为画面添加轻微扫光</span
+                    >
+                  </div>
+                  <el-switch v-model="settings.videoProcessing.lightSweep" />
+                </div>
+              </div></div></el-collapse-item></el-collapse
       ></template>
       <template v-else
         ><div class="section-heading">
@@ -589,13 +637,8 @@ async function clearCookie() {
 </template>
 
 <style scoped>
-.settings-watermark {
-  margin: 0 24px;
-}
-@media (max-width: 600px) {
-  .settings-watermark {
-    margin: 0 16px;
-  }
+.settings-processing-layout {
+  margin: 0 16px;
 }
 .helper-steps {
   margin: 18px 0;

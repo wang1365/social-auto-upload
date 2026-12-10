@@ -5,6 +5,7 @@ import { api, post, prefix, type Task } from "../api";
 import { act } from "../state";
 import WatermarkOptions from "./WatermarkOptions.vue";
 import LogoOptions from "./LogoOptions.vue";
+import "../processing-layout.css";
 const config = defineModel<Record<string, any>>({ required: true });
 const props = defineProps<{ materialId?: number }>();
 const preview = ref(""),
@@ -64,32 +65,46 @@ async function generatePreview() {
 </script>
 
 <template>
-  <p class="info-box">
+  <p class="processing-options-note muted small">
     仅用于本次任务，不覆盖全局设置。背景音乐与画面预处理可分别配置。
   </p>
-  <div class="processing-options">
-    <div class="processing-option-head">
-      <strong>编码方式</strong>
-      <el-select
-        v-model="config.hardwareMode"
-        aria-label="本次编码方式"
-        style="width: 170px"
-      >
-        <el-option label="处理器（CPU）" value="cpu" />
-        <el-option label="显卡加速（GPU）" value="gpu" />
-      </el-select>
+  <div class="processing-options processing-layout">
+    <div class="processing-option-card">
+      <div class="processing-option-head">
+        <strong>编码方式</strong>
+        <el-select
+          v-model="config.hardwareMode"
+          aria-label="本次编码方式"
+          style="width: 150px"
+          size="small"
+        >
+          <el-option label="处理器（CPU）" value="cpu" />
+          <el-option label="显卡加速（GPU）" value="gpu" />
+        </el-select>
+      </div>
     </div>
-    <WatermarkOptions v-model="config" :material-id="materialId" />
-    <LogoOptions v-model="config" :material-id="materialId" />
+    <div
+      class="processing-option-card processing-option-card-watermark"
+      :class="{ 'is-expanded': config.watermarkEnabled }"
+    >
+      <WatermarkOptions v-model="config" :material-id="materialId" />
+    </div>
+    <div
+      class="processing-option-card processing-option-card-logo"
+      :class="{ 'is-expanded': config.logoEnabled }"
+    >
+      <LogoOptions v-model="config" :material-id="materialId" />
+    </div>
     <section
       v-for="group in processingGroups"
       :key="group.key"
-      class="processing-option-group"
+      class="processing-option-card"
+      :class="{ 'processing-option-card-trim': group.key === 'trimEnabled' }"
     >
       <div class="processing-option-head">
-        <div>
+        <div class="processing-option-label" :title="group.hint">
           <strong>{{ group.label }}</strong>
-          <p class="muted small">{{ group.hint }}</p>
+          <span class="processing-option-hint">{{ group.hint }}</span>
         </div>
         <el-switch v-model="config[group.key]" :aria-label="group.label" />
       </div>
@@ -103,14 +118,17 @@ async function generatePreview() {
             :step="field.step"
             :aria-label="field.label"
             controls-position="right"
+            size="small"
           />
           <span>{{ field.unit }}</span>
         </label>
       </div>
     </section>
-    <div class="processing-option-head">
-      <strong>扫光效果</strong
-      ><el-switch v-model="config.lightSweep" aria-label="扫光效果" />
+    <div class="processing-option-card processing-option-card-switch">
+      <div class="processing-option-head">
+        <strong>扫光效果</strong
+        ><el-switch v-model="config.lightSweep" aria-label="扫光效果" />
+      </div>
     </div>
   </div>
   <div v-if="materialId" class="processing-preview-action">
@@ -138,31 +156,14 @@ async function generatePreview() {
 </template>
 
 <style scoped>
-.processing-option-group {
-  border-bottom: 1px solid #e7edf5;
-  padding: 8px 0;
-}
-.processing-option-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 8px 0;
-}
 .processing-option-head strong {
   font-size: 13px;
-}
-.processing-option-head p {
-  margin-top: 4px;
-}
-.parameter-grid {
-  padding: 8px 0;
 }
 .processing-preview-action {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 8px;
 }
 </style>

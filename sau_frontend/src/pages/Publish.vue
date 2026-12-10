@@ -2025,11 +2025,18 @@ async function assistTitle(action: "translate" | "recommend") {
   padding: 8px 0;
   border-bottom: 1px solid #eef0f4;
 }
-.processing-step {
-  padding: 22px;
+.workflow-layout .processing-step {
+  padding: 12px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.automatic-layout .processing-step {
+  padding: 6px 10px;
 }
 .processing-step :deep(.processing-options) {
-  margin-top: 18px;
+  margin-top: 8px;
 }
 
 .material-panel > .section-heading {

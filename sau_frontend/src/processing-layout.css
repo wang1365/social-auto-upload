@@ -1,0 +1,131 @@
+.processing-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.processing-layout > .processing-option-card {
+  box-sizing: border-box;
+  flex: 1 1 230px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #e5ebf3;
+  border-radius: 7px;
+  background: #fff;
+}
+.processing-layout > .processing-option-card-trim {
+  flex-basis: 340px;
+}
+.processing-layout > .processing-option-card-switch {
+  flex: 0 1 230px;
+}
+.processing-layout > .processing-option-card-watermark.is-expanded {
+  flex-basis: 100%;
+}
+.processing-layout > .processing-option-card-logo.is-expanded {
+  flex-basis: 420px;
+}
+.processing-layout .processing-option-head,
+.processing-layout .setting-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  min-height: 24px;
+  border: 0;
+}
+.processing-layout .processing-option-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.processing-layout .processing-option-label strong {
+  flex: none;
+  font-size: 13px;
+}
+.processing-layout .processing-option-hint {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: #8693a6;
+}
+.processing-layout .parameter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 0 0;
+}
+.processing-layout .parameter-grid label {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 12px;
+  color: #667085;
+}
+.processing-layout .parameter-grid label > span:first-child {
+  min-width: 0;
+  white-space: nowrap;
+}
+.processing-layout .parameter-grid .el-input-number {
+  width: 80px;
+  flex: none;
+}
+.processing-layout .processing-option-card > .watermark-options,
+.processing-layout .processing-option-card > .logo-options {
+  border: 0;
+  padding: 0;
+}
+.processing-layout .watermark-heading > div,
+.processing-layout .logo-heading > div {
+  min-width: 0;
+}
+.processing-layout .watermark-heading p,
+.processing-layout .logo-heading p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.processing-layout .logo-select-row {
+  gap: 6px 8px;
+  padding-top: 6px;
+}
+.processing-layout .logo-select-row .el-select {
+  max-width: min(220px, 100%);
+}
+.processing-layout .selected-logo {
+  width: 90px;
+  height: 30px;
+}
+.processing-layout .logo-select-row .el-button {
+  margin-left: 0;
+}
+.processing-layout .watermark-toolbar {
+  margin: 8px 0;
+}
+.processing-layout .watermark-region > .watermark-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.processing-layout .watermark-region > .watermark-fields label {
+  flex-wrap: nowrap;
+}
+.processing-layout .watermark-region > .watermark-fields .el-input-number {
+  width: 94px;
+}
+.processing-options-note {
+  margin: 0 0 8px;
+}
+@media (max-width: 480px) {
+  .processing-layout > .processing-option-card {
+    flex-basis: 100%;
+    padding: 8px;
+  }
+}
