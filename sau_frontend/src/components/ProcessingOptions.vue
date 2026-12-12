@@ -68,21 +68,31 @@ async function generatePreview() {
   <p class="processing-options-note muted small">
     仅用于本次任务，不覆盖全局设置。背景音乐与画面预处理可分别配置。
   </p>
-  <div class="processing-options processing-layout">
-    <div class="processing-option-card">
-      <div class="processing-option-head">
-        <strong>编码方式</strong>
-        <el-select
-          v-model="config.hardwareMode"
-          aria-label="本次编码方式"
-          style="width: 150px"
-          size="small"
-        >
-          <el-option label="处理器（CPU）" value="cpu" />
-          <el-option label="显卡加速（GPU）" value="gpu" />
-        </el-select>
-      </div>
+  <div class="processing-globals">
+    <label class="processing-global">
+      <span>编码方式</span>
+      <el-select
+        v-model="config.hardwareMode"
+        aria-label="本次编码方式"
+        class="processing-global-select"
+        size="small"
+      >
+        <el-option label="处理器（CPU）" value="cpu" />
+        <el-option label="显卡加速（GPU）" value="gpu" />
+      </el-select>
+    </label>
+    <label class="processing-global">
+      <span>扫光效果</span>
+      <el-switch v-model="config.lightSweep" aria-label="扫光效果" />
+    </label>
+    <div v-if="materialId" class="processing-global-actions">
+      <span class="muted small">含去水印、Logo 与本次画面参数</span>
+      <el-button size="small" :loading="generating" @click="generatePreview"
+        >生成前 10 秒预览</el-button
+      >
     </div>
+  </div>
+  <div class="processing-options processing-layout">
     <div
       class="processing-option-card processing-option-card-watermark"
       :class="{ 'is-expanded': config.watermarkEnabled }"
@@ -99,10 +109,10 @@ async function generatePreview() {
       v-for="group in processingGroups"
       :key="group.key"
       class="processing-option-card"
-      :class="{ 'processing-option-card-trim': group.key === 'trimEnabled' }"
+      :class="{ 'is-on': config[group.key] }"
     >
       <div class="processing-option-head">
-        <div class="processing-option-label" :title="group.hint">
+        <div class="processing-option-label">
           <strong>{{ group.label }}</strong>
           <span class="processing-option-hint">{{ group.hint }}</span>
         </div>
@@ -110,32 +120,24 @@ async function generatePreview() {
       </div>
       <div v-if="config[group.key]" class="parameter-grid">
         <label v-for="field in group.fields" :key="field.key">
-          <span>{{ field.label }}</span>
-          <el-input-number
-            v-model="config[field.key]"
-            :min="field.min"
-            :max="field.max"
-            :step="field.step"
-            :aria-label="field.label"
-            controls-position="right"
-            size="small"
-          />
-          <span>{{ field.unit }}</span>
+          <span class="param-label"
+            >{{ field.label
+            }}<template v-if="field.unit">（{{ field.unit }}）</template></span
+          >
+          <span class="param-control">
+            <el-input-number
+              v-model="config[field.key]"
+              :min="field.min"
+              :max="field.max"
+              :step="field.step"
+              :aria-label="field.label"
+              controls-position="right"
+              size="small"
+            />
+          </span>
         </label>
       </div>
     </section>
-    <div class="processing-option-card processing-option-card-switch">
-      <div class="processing-option-head">
-        <strong>扫光效果</strong
-        ><el-switch v-model="config.lightSweep" aria-label="扫光效果" />
-      </div>
-    </div>
-  </div>
-  <div v-if="materialId" class="processing-preview-action">
-    <el-button :loading="generating" @click="generatePreview"
-      >生成前 10 秒预处理预览</el-button
-    >
-    <span class="muted small">包含去水印、Logo 水印及本次画面处理参数</span>
   </div>
   <el-dialog
     v-model="previewOpen"

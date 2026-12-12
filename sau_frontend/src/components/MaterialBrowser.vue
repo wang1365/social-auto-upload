@@ -113,7 +113,7 @@ defineExpose({ load });
         type="selection"
         width="46"
       />
-      <el-table-column label="素材" min-width="240"
+      <el-table-column label="素材" min-width="260"
         ><template #default="{ row }"
           ><div class="material-cell">
             <button
@@ -131,17 +131,16 @@ defineExpose({ load });
             <div class="material-name">
               <button
                 class="text-link ellipsis"
-                :title="titleOf(row)"
+                :title="row.filename"
                 @click="previewMaterial = row"
               >
-                {{ titleOf(row) }}</button><span class="muted small ellipsis">{{
-                row.filename
-              }}</span>
+                {{ titleOf(row) }}</button
+              >
             </div>
           </div></template
         ></el-table-column
       >
-      <el-table-column label="来源" width="120"
+      <el-table-column label="来源" width="104"
         ><template #default="{ row }"
           ><span
             class="source-tag"
@@ -150,15 +149,15 @@ defineExpose({ load });
           ></template
         ></el-table-column
       >
-      <el-table-column v-if="!compact" label="分辨率 / 大小" width="150"
+      <el-table-column v-if="!compact" label="分辨率 · 大小" width="168"
         ><template #default="{ row }"
-          ><div class="small">{{ row.video_resolution || "—" }}</div>
-          <div class="muted small">
-            {{ row.filesize?.toFixed(1) || "0" }} MB
-          </div></template
+          ><span class="cell-meta"
+            >{{ row.video_resolution || "—" }} ·
+            {{ row.filesize?.toFixed(1) || "0" }} MB</span
+          ></template
         ></el-table-column
       >
-      <el-table-column v-if="!compact" label="添加时间" width="136"
+      <el-table-column v-if="!compact" label="添加时间" width="120"
         ><template #default="{ row }"
           ><span class="muted small">{{
             date(row.upload_time)
@@ -168,7 +167,7 @@ defineExpose({ load });
       <el-table-column
         v-if="$slots.actions"
         label="操作"
-        width="140"
+        width="132"
         fixed="right"
         ><template #default="{ row }"
           ><slot name="actions" :row="row" /></template
@@ -176,15 +175,20 @@ defineExpose({ load });
       <template #empty
         ><el-empty
           description="暂无素材，先导入视频或新建下载"
-          :image-size="64"
+          :image-size="56"
       /></template>
     </el-table>
     <div v-if="total > 20" class="pagination">
+      <span class="muted small"
+        >第 {{ page }} / {{ Math.ceil(total / 20) }} 页</span
+      >
       <el-pagination
         v-model:current-page="page"
         :page-size="20"
         :total="total"
         layout="prev, pager, next"
+        small
+        background
       />
     </div>
   </div>

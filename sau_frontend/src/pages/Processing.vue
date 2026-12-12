@@ -287,8 +287,8 @@ function restoreConfig() {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(270px, 0.8fr) minmax(360px, 1.4fr);
-  gap: 16px;
+  grid-template-columns: minmax(260px, 0.72fr) minmax(380px, 1.45fr);
+  gap: var(--space-3);
 }
 .processor-panel {
   display: flex;
@@ -302,42 +302,44 @@ function restoreConfig() {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px 20px;
+  padding: var(--space-3) var(--space-4);
 }
 .processor-video {
   width: 100%;
-  max-height: 260px;
+  max-height: 240px;
   display: block;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: #17253a;
 }
 .processor-title {
-  font-size: 15px;
-  margin: 16px 0 6px;
+  font-size: var(--fs-3);
+  margin: var(--space-3) 0 var(--space-1);
   overflow-wrap: anywhere;
 }
 .processor-filename {
   overflow-wrap: anywhere;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
 }
 .processor-music {
-  margin: 20px 0 12px;
+  margin: var(--space-4) 0 var(--space-2);
 }
 .processor-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  min-height: 280px;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 320px;
   text-align: center;
 }
 .processor-empty > .el-icon {
-  color: #8cabe0;
-  font-size: 48px;
+  color: var(--text-4);
+  font-size: 40px;
 }
 .processor-empty strong {
-  color: #415675;
+  color: var(--text-1);
+  font-size: var(--fs-3);
 }
 .processor-visual-switch {
   display: flex;

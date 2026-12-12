@@ -78,6 +78,29 @@ export const titleOf = (material: Material) =>
   material.video_title_zh ||
   material.video_title ||
   material.filename.replace(/\.[^.]+$/, "");
+const isUrl = (value: string) => /^https?:\/\//i.test(value);
+const videoIdOf = (url: string) =>
+  /(?:[?&]v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{6,})/.exec(
+    url,
+  )?.[1];
+/**
+ * 下载任务把原始链接当标题，直接展示不可扫读。
+ * 优先用下载产物（素材）的真实标题，其次用视频 ID 兜底。
+ */
+export const taskTitleOf = (task: Task) => {
+  if (!isUrl(task.title)) return task.title;
+  const materialId = Number(task.result?.materialId);
+  const material = Number.isFinite(materialId)
+    ? state.materials.find((item) => item.id === materialId)
+    : undefined;
+  if (material) return titleOf(material);
+  const fromPayload = task.payload?.video_title ?? task.payload?.title;
+  if (typeof fromPayload === "string" && fromPayload.trim())
+    return fromPayload.trim();
+  const videoId = videoIdOf(task.title);
+  return videoId ? `视频 ${videoId}` : task.title;
+};
+export const taskUrlOf = (task: Task) => (isUrl(task.title) ? task.title : "");
 export const sourceOf = (material: Material) =>
   material.material_type === "processed"
     ? "处理后素材"

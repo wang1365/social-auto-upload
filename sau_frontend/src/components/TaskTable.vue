@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { Delete } from "@element-plus/icons-vue";
 import type { Task } from "../api";
 import { api } from "../api";
 import {
@@ -16,10 +17,14 @@ import {
   platformNames,
   cancelTask,
   stoppingTasks,
+  taskTitleOf,
+  taskUrlOf,
 } from "../state";
 const props = defineProps<{ tasks: Task[]; compact?: boolean }>();
 const filter = ref("all");
-const visible = computed(() =>
+const page = ref(1);
+const PAGE_SIZE = 20;
+const filtered = computed(() =>
   props.tasks.filter(
     (t) =>
       filter.value === "all" ||
@@ -30,6 +35,16 @@ const visible = computed(() =>
           : t.status === filter.value),
   ),
 );
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(filtered.value.length / PAGE_SIZE)),
+);
+const visible = computed(() =>
+  filtered.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE),
+);
+watch([filter, () => props.tasks.length], () => {
+  if (page.value > pageCount.value) page.value = 1;
+});
+watch(filter, () => (page.value = 1));
 async function remove(task: Task) {
   if (
     await confirm(
@@ -72,42 +87,49 @@ async function cancel(task: Task) {
       empty-text="暂无任务记录"
       @row-dblclick="(row: Task) => (drawerTask = row.id)"
     >
-      <el-table-column label="任务内容" min-width="220"
+      <el-table-column label="任务内容" min-width="240"
         ><template #default="{ row }"
-          ><button class="text-link task-title" @click="drawerTask = row.id">
-            {{ row.title }}
-          </button>
-          <div class="muted small task-subtitle">
-            {{ kindLabels[row.kind]
-            }}<template v-if="row.payload.account_name">
-              · {{ platformNames[row.payload.platform] }} /
-              {{ row.payload.account_name }}</template
+          ><div class="task-line">
+            <button
+              class="text-link task-title"
+              :title="taskUrlOf(row) || row.title"
+              @click="drawerTask = row.id"
             >
+              {{ taskTitleOf(row) }}
+            </button>
+            <span class="task-meta">
+              · {{ kindLabels[row.kind]
+              }}<template v-if="row.payload.account_name">
+                · {{ platformNames[row.payload.platform] }} /
+                {{ row.payload.account_name }}</template
+              >
+            </span>
           </div></template
         ></el-table-column
       >
-      <el-table-column label="状态" width="132"
+      <el-table-column label="状态" width="104"
         ><template #default="{ row }"
           ><span class="status-pill" :class="row.status"
             ><i></i>{{ statusLabels[row.status] }}</span
           ></template
         ></el-table-column
       >
-      <el-table-column v-if="!compact" label="当前进度" min-width="180"
+      <el-table-column v-if="!compact" label="当前进度" min-width="170"
         ><template #default="{ row }"
           ><div class="small ellipsis">{{ row.phase }}</div>
           <el-progress
             v-if="row.status === 'running' && row.progress !== null"
             :percentage="Math.min(100, Math.max(0, row.progress))"
-            :stroke-width="4"
+            :stroke-width="3"
             :show-text="false" /></template
-      ></el-table-column>
-      <el-table-column label="创建时间" width="136"
+        ></el-table-column
+      >
+      <el-table-column label="创建时间" width="124"
         ><template #default="{ row }"
           ><span class="muted small">{{ date(row.created_at) }}</span></template
         ></el-table-column
       >
-      <el-table-column label="操作" :width="compact ? 72 : 176" fixed="right"
+      <el-table-column label="操作" :width="compact ? 64 : 148" fixed="right"
         ><template #default="{ row }"
           ><div class="row-actions">
             <el-button link type="primary" @click="drawerTask = row.id"
@@ -130,16 +152,29 @@ async function cancel(task: Task) {
               :loading="stoppingTasks.has(row.id)"
               @click="cancel(row)"
               >终止</el-button
-            ><el-button
+            ><button
               v-if="!compact && !isActive(row)"
-              link
-              type="danger"
+              class="icon-button row-delete"
+              title="删除记录"
+              aria-label="删除记录"
               @click="remove(row)"
-              >删除</el-button
             >
+              <el-icon><Delete /></el-icon>
+            </button>
           </div></template
         ></el-table-column
       >
     </el-table>
+    <div v-if="!compact && filtered.length > PAGE_SIZE" class="pagination">
+      <span class="muted small">共 {{ filtered.length }} 条任务</span>
+      <el-pagination
+        v-model:current-page="page"
+        :total="filtered.length"
+        :page-size="PAGE_SIZE"
+        layout="prev, pager, next"
+        small
+        background
+      />
+    </div>
   </div>
 </template>

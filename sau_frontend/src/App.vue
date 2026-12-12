@@ -12,9 +12,7 @@ import {
   Download,
   User,
   Setting,
-  ArrowRight,
   Monitor,
-  Connection,
 } from "@element-plus/icons-vue";
 import { connectLive, state, isActive } from "./state";
 import { connection } from "./api";
@@ -22,17 +20,35 @@ import TaskDrawer from "./components/TaskDrawer.vue";
 import VideoPreview from "./components/VideoPreview.vue";
 
 const route = useRoute();
-const links = [
-  { path: "/", label: "工作台", icon: House },
-  { path: "/publish", label: "发布中心", icon: Promotion },
-  { path: "/favorites", label: "视频收藏", icon: Star },
-  { path: "/materials", label: "素材库", icon: FolderOpened },
-  { path: "/processing", label: "视频处理", icon: Film },
-  { path: "/logos", label: "Logo 水印", icon: Stamp },
-  { path: "/music", label: "音乐库", icon: Headset },
-  { path: "/downloads", label: "下载中心", icon: Download },
-  { path: "/accounts", label: "账号管理", icon: User },
-  { path: "/settings", label: "设置", icon: Setting },
+const groups = [
+  {
+    label: "概览",
+    links: [{ path: "/", label: "工作台", icon: House }],
+  },
+  {
+    label: "内容",
+    links: [
+      { path: "/materials", label: "素材库", icon: FolderOpened },
+      { path: "/favorites", label: "视频收藏", icon: Star },
+      { path: "/processing", label: "视频处理", icon: Film },
+      { path: "/logos", label: "Logo 水印", icon: Stamp },
+      { path: "/music", label: "音乐库", icon: Headset },
+    ],
+  },
+  {
+    label: "分发",
+    links: [
+      { path: "/publish", label: "发布中心", icon: Promotion },
+      { path: "/downloads", label: "下载中心", icon: Download },
+    ],
+  },
+  {
+    label: "配置",
+    links: [
+      { path: "/accounts", label: "账号管理", icon: User },
+      { path: "/settings", label: "设置", icon: Setting },
+    ],
+  },
 ];
 const activeCount = computed(
   () => state.tasks.filter((t) => isActive(t) && t.kind !== "preview").length,
@@ -51,48 +67,41 @@ onUnmounted(() => disconnect());
         <router-link to="/" class="brand"
           ><span class="brand-mark"><i></i><i></i><i></i></span
           ><span class="brand-name">拾光分发<small>SHIGUANG</small></span
-          ><span class="version">2.0</span></router-link
+          ><span class="version">2.1</span></router-link
         >
-        <div class="nav-label">内容管理</div>
-        <nav aria-label="主导航">
-          <router-link
-            v-for="link in links"
-            :key="link.path"
-            :to="link.path"
-            class="nav-item"
-            :title="link.label"
-            :aria-label="link.label"
-            :aria-current="route.path === link.path ? 'page' : undefined"
-            :class="{ selected: route.path === link.path }"
-            ><el-icon><component :is="link.icon" /></el-icon
-            ><span>{{ link.label }}</span
-            ><span
-              v-if="link.path === '/downloads' && activeCount"
-              class="nav-count"
-              >{{ activeCount }}</span
-            ></router-link
-          >
-        </nav>
+        <div v-for="group in groups" :key="group.label" class="nav-group">
+          <div class="nav-label">{{ group.label }}</div>
+          <nav :aria-label="group.label">
+            <router-link
+              v-for="link in group.links"
+              :key="link.path"
+              :to="link.path"
+              class="nav-item"
+              :title="link.label"
+              :aria-label="link.label"
+              :aria-current="route.path === link.path ? 'page' : undefined"
+              :class="{ selected: route.path === link.path }"
+              ><el-icon><component :is="link.icon" /></el-icon
+              ><span>{{ link.label }}</span
+              ><span
+                v-if="link.path === '/downloads' && activeCount"
+                class="nav-count"
+                >{{ activeCount }}</span
+              ></router-link
+            >
+          </nav>
+        </div>
         <div class="sidebar-bottom">
-          <el-icon><Monitor /></el-icon>
-          <div>
-            <strong>本机工作空间</strong><span>文件与账号保存在此电脑</span>
-          </div>
+          <span class="connection">
+            <i :class="{ offline: !connection.online }"></i
+            >{{ connection.online ? "本机服务已连接" : "连接已断开" }}
+          </span>
+          <span class="sidebar-workspace"
+            ><el-icon><Monitor /></el-icon>本地模式 · 数据仅存此机</span
+          >
         </div>
       </aside>
       <div class="main-shell">
-        <header class="topbar">
-          <span>我的工作空间</span
-          ><el-icon class="crumb-arrow"><ArrowRight /></el-icon
-          ><strong>{{ route.name }}</strong>
-          <div class="topbar-right">
-            <span class="connection"
-              ><i :class="{ offline: !connection.online }"></i
-              >{{ connection.online ? "本机服务已连接" : "连接已断开" }}</span
-            ><span class="topbar-divider"></span
-            ><el-icon><Connection /></el-icon><span>本地模式</span>
-          </div>
-        </header>
         <el-alert
           v-if="!connection.online"
           :title="connection.error"

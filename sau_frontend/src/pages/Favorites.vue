@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { Plus, Refresh, Star } from "@element-plus/icons-vue";
+import { Plus, Refresh, Star, Delete } from "@element-plus/icons-vue";
 import {
   api,
   post,
@@ -485,6 +485,14 @@ async function markPublished(row: Favorite, published: boolean) {
     marking.value = 0;
   }
 }
+function rowCommand(command: string, row: Favorite) {
+  if (command === "download") return download(row);
+  if (command === "material") return publish(row, true);
+  if (command === "history") return showHistory(row);
+  if (command === "edit") return edit(row);
+  if (command === "mark") return markPublished(row, !row.published_at);
+  if (command === "remove") return remove(row);
+}
 </script>
 
 <template>
@@ -568,42 +576,17 @@ async function markPublished(row: Favorite, published: boolean) {
       "
       class="favorites-table"
     >
-      <el-table-column label="收藏视频" min-width="280"
+      <el-table-column label="收藏视频" min-width="300"
         ><template #default="{ row }">
-          <div class="favorite-title">
-            <el-icon><Star /></el-icon
-            ><button class="text-link" @click="watchVideo(row)">
+          <div class="favorite-line">
+            <el-icon class="favorite-star"><Star /></el-icon
+            ><button
+              class="text-link ellipsis favorite-name"
+              :title="row.title || row.url"
+              @click="watchVideo(row)"
+            >
               {{ row.title || row.url }}
             </button>
-          </div>
-          <p
-            v-if="row.original_title && row.original_title !== row.title"
-            class="favorite-note"
-            :title="row.original_title"
-          >
-            原标题：{{ row.original_title }}
-          </p>
-          <p
-            v-if="row.translated_title && row.translated_title !== row.title"
-            class="favorite-note"
-            :title="row.translated_title"
-          >
-            中文译文：{{ row.translated_title }}
-          </p>
-          <a
-            class="favorite-url"
-            :href="row.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ row.url }}</a
-          >
-          <p v-if="row.note" class="favorite-note" :title="row.note">
-            {{ row.note }}
-          </p>
-          <div
-            v-if="row.tags.length || row.title_warning"
-            class="favorite-labels"
-          >
             <el-tag v-for="tag in row.tags" :key="tag.id" size="small">{{
               tag.name
             }}</el-tag>
@@ -614,97 +597,94 @@ async function markPublished(row: Favorite, published: boolean) {
               :title="row.title_warning"
               >标题提示</el-tag
             >
+            <span
+              v-if="row.note"
+              class="muted small ellipsis favorite-inline-note"
+              :title="row.note"
+              >{{ row.note }}</span
+            >
           </div>
         </template></el-table-column
       >
-      <el-table-column label="来源" width="100"
-        ><template #default="{ row }">{{
-          names[row.source]
-        }}</template></el-table-column
+      <el-table-column label="来源" width="88"
+        ><template #default="{ row }"
+          ><span class="cell-meta">{{ names[row.source] }}</span></template
+        ></el-table-column
       >
-      <el-table-column label="下载记录" width="155"
+      <el-table-column label="状态" width="248"
         ><template #default="{ row }">
-          <el-tag :type="row.downloaded_at ? 'success' : 'info'" size="small">{{
-            row.downloaded_at ? "下载过" : "未下载"
-          }}</el-tag>
-          <div v-if="row.download_status" class="small muted">
-            任务：{{ statusLabels[row.download_status] }}
-          </div>
-          <span v-if="row.downloaded_at" class="small muted">{{
-            date(row.downloaded_at)
-          }}</span>
-        </template></el-table-column
-      >
-      <el-table-column label="发布记录" width="165"
-        ><template #default="{ row }">
-          <el-tag
-            :type="
-              row.published_at
-                ? 'success'
-                : row.publish_status === 'unknown'
-                  ? 'warning'
-                  : 'info'
-            "
-            size="small"
-            >{{
-              row.published_at
-                ? row.manual_published_at && !row.platform_published_at
-                  ? "手动已发布"
-                  : "发布过"
-                : row.publish_status === "unknown"
-                  ? "结果待核实"
-                  : "未确认发布"
-            }}</el-tag
-          >
-          <div v-if="row.publish_status" class="small muted">
-            任务：{{ statusLabels[row.publish_status] }}
-          </div>
-          <span
-            v-if="row.published_at"
-            class="small muted favorite-publication-date"
-            >{{ date(row.published_at) }}</span
-          >
-          <div
-            v-if="row.manual_published_at && row.platform_published_at"
-            class="small muted"
-          >
-            含手动标记
-          </div>
-          <el-button
-            v-if="!row.published_at"
-            link
-            type="success"
-            size="small"
-            :disabled="!!marking"
-            @click="markPublished(row, true)"
-            >标记已发布</el-button
-          >
-          <el-button
-            v-else-if="row.manual_published_at"
-            link
-            size="small"
-            :disabled="!!marking"
-            @click="markPublished(row, false)"
-            >撤销手动标记</el-button
-          >
-        </template></el-table-column
-      >
-      <el-table-column label="操作" width="300"
-        ><template #default="{ row }">
-          <div class="favorite-actions">
-            <el-button link type="primary" @click="watchVideo(row)"
-              >预览</el-button
+          <div class="favorite-state">
+            <el-tag
+              :type="row.downloaded_at ? 'success' : 'info'"
+              size="small"
+              :title="
+                row.downloaded_at ? '下载于 ' + date(row.downloaded_at) : ''
+              "
+              >{{ row.downloaded_at ? "下载过" : "未下载" }}</el-tag
+            >
+            <el-tag
+              :type="
+                row.published_at
+                  ? 'success'
+                  : row.publish_status === 'unknown'
+                    ? 'warning'
+                    : 'info'
+              "
+              size="small"
+              :title="
+                row.published_at ? '发布于 ' + date(row.published_at) : ''
+              "
+              >{{
+                row.published_at
+                  ? row.manual_published_at && !row.platform_published_at
+                    ? "手动已发布"
+                    : "发布过"
+                  : row.publish_status === "unknown"
+                    ? "结果待核实"
+                    : "未确认发布"
+              }}</el-tag
+            >
+            <span
+              v-if="
+                row.download_status &&
+                ['queued', 'running'].includes(row.download_status)
+              "
+              class="favorite-task"
+              >下载{{ statusLabels[row.download_status] }}</span
+            >
+            <span
+              v-if="
+                row.publish_status &&
+                ['queued', 'running'].includes(row.publish_status)
+              "
+              class="favorite-task"
+              >发布{{ statusLabels[row.publish_status] }}</span
             >
             <el-button
+              v-if="!row.published_at"
               link
-              type="primary"
-              :disabled="
-                row.source === 'other' ||
-                ['queued', 'running'].includes(row.download_status) ||
-                !!downloading
-              "
-              @click="download(row)"
-              >下载</el-button
+              type="success"
+              size="small"
+              :disabled="!!marking"
+              @click="markPublished(row, true)"
+              >标记已发布</el-button
+            >
+            <el-button
+              v-else-if="row.manual_published_at"
+              link
+              size="small"
+              :disabled="!!marking"
+              @click="markPublished(row, false)"
+              >撤销标记</el-button
+            >
+          </div>
+        </template></el-table-column
+      >
+      <el-table-column label="操作" width="212" fixed="right"
+        ><template #default="{ row }">
+          <div class="row-actions favorite-actions">
+            <el-button link type="primary" @click="watchVideo(row)"
+              >预览</el-button
             >
             <el-button
               link
@@ -713,18 +693,46 @@ async function markPublished(row: Favorite, published: boolean) {
               @click="publish(row)"
               >下载发布</el-button
             >
-            <el-button
-              v-if="row.material_id"
-              link
-              type="primary"
-              @click="publish(row, true)"
-              >发布素材</el-button
+            <el-dropdown
+              trigger="click"
+              @command="(command: string) => rowCommand(command, row)"
+              ><el-button link>更多</el-button
+              ><template #dropdown
+                ><el-dropdown-menu
+                  ><el-dropdown-item
+                    command="download"
+                    :disabled="
+                      row.source === 'other' ||
+                      ['queued', 'running'].includes(row.download_status) ||
+                      !!downloading
+                    "
+                    >仅下载素材</el-dropdown-item
+                  ><el-dropdown-item
+                    v-if="row.material_id"
+                    command="material"
+                    >发布已有素材</el-dropdown-item
+                  ><el-dropdown-item command="history"
+                    >查看记录</el-dropdown-item
+                  ><el-dropdown-item command="edit">编辑标题标签</el-dropdown-item
+                  ><el-dropdown-item
+                    command="mark"
+                    :disabled="!!marking"
+                    >{{
+                      row.published_at ? "撤销手动标记" : "手动标记已发布"
+                    }}</el-dropdown-item
+                  ><el-dropdown-item command="remove" divided
+                    >取消收藏</el-dropdown-item
+                  ></el-dropdown-menu
+                ></template
+              ></el-dropdown
+            ><button
+              class="icon-button row-delete"
+              title="取消收藏"
+              aria-label="取消收藏"
+              @click="remove(row)"
             >
-            <el-button link @click="showHistory(row)">记录</el-button>
-            <el-button link @click="edit(row)">编辑</el-button>
-            <el-button link type="danger" @click="remove(row)"
-              >取消收藏</el-button
-            >
+              <el-icon><Delete /></el-icon>
+            </button>
           </div>
         </template></el-table-column
       >
@@ -737,6 +745,8 @@ async function markPublished(row: Favorite, published: boolean) {
         :total="total"
         :page-size="20"
         layout="prev, pager, next"
+        small
+        background
       />
     </div>
   </section>
@@ -1024,54 +1034,64 @@ async function markPublished(row: Favorite, published: boolean) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 10px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 .favorites-filters > .el-input {
   flex: 1;
   min-width: 180px;
 }
 .favorites-filters > .el-select {
-  width: 140px;
+  width: 132px;
 }
 .favorites-table {
   flex: 1;
   min-height: 0;
 }
-.favorite-title {
+.favorite-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
+  min-width: 0;
 }
-.favorite-title .el-icon {
-  color: #d8a12d;
+.favorite-star {
+  color: #b8860b;
+  flex: none;
+  font-size: 14px;
+}
+.favorite-name {
+  min-width: 0;
+  flex: 0 1 auto;
+  font-size: var(--fs-2);
+}
+.favorite-inline-note {
+  flex: 0 1 auto;
+  max-width: 30%;
+}
+.favorite-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.favorite-state .el-tag {
   flex: none;
 }
-.favorite-title button {
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.favorite-url,
-.favorite-note {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.favorite-task {
+  color: var(--brand);
+  font-size: var(--fs-1);
   white-space: nowrap;
-  color: #8693a6;
-  font-size: 11px;
-  margin: 3px 0 0;
 }
 .favorite-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
 }
 .favorite-actions .el-button {
   margin: 0;
 }
 .favorite-name-input {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
 }
 .favorite-name-input > .el-input {
@@ -1082,33 +1102,25 @@ async function markPublished(row: Favorite, published: boolean) {
   flex: 1;
   min-width: 0;
 }
-.favorites-heading-actions,
-.favorite-labels {
+.favorites-heading-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-}
-.favorite-labels {
-  margin-top: 5px;
-}
-.favorite-publication-date {
-  display: block;
-  white-space: nowrap;
+  gap: var(--space-2);
 }
 .favorites-heading-actions .el-button + .el-button {
   margin-left: 0;
 }
 .favorite-original {
-  margin: 0 0 12px;
-  padding: 8px;
-  background: #f7f9fc;
-  border-radius: 6px;
-  font-size: 12px;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-1);
 }
 .favorite-original summary {
   cursor: pointer;
-  color: #6e8098;
+  color: var(--text-3);
 }
 .favorite-original p {
   margin: 6px 0;
@@ -1124,25 +1136,17 @@ async function markPublished(row: Favorite, published: boolean) {
   display: grid;
   place-content: center;
   min-height: 240px;
-  background: #f6f8fc;
-  border-radius: 8px;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
 }
 .favorite-preview-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
 }
 .favorite-preview-actions .el-button {
   margin: 0;
-}
-.pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
 }
 </style>

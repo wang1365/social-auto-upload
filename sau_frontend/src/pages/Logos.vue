@@ -273,8 +273,10 @@ function download() {
   border: 0;
   background: none;
   cursor: pointer;
-  color: #344054;
+  color: var(--text-2);
   overflow-wrap: anywhere;
+  padding-block: 5px;
+  margin-block: -5px;
 }
 .checker {
   background-size: 20px 20px;

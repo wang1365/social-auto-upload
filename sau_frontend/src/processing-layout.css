@@ -1,81 +1,104 @@
+/* 预处理选项：确定性网格 —— 同行等宽等高，卡片数量变了也不会错位 */
 .processing-layout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: stretch;
+  gap: var(--space-2);
 }
 .processing-layout > .processing-option-card {
   box-sizing: border-box;
-  flex: 1 1 230px;
   min-width: 0;
   max-width: 100%;
-  padding: 8px 10px;
-  border: 1px solid #e5ebf3;
-  border-radius: 7px;
-  background: #fff;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  transition: border-color 0.15s ease;
 }
-.processing-layout > .processing-option-card-trim {
-  flex-basis: 340px;
+.processing-layout > .processing-option-card.is-on {
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--line-1));
 }
-.processing-layout > .processing-option-card-switch {
-  flex: 0 1 230px;
-}
-.processing-layout > .processing-option-card-watermark.is-expanded {
-  flex-basis: 100%;
-}
-.processing-layout > .processing-option-card-logo.is-expanded {
-  flex-basis: 420px;
+/* 展开后的去水印 / Logo 配置需要整行宽度 */
+.processing-layout > .processing-option-card.is-expanded {
+  grid-column: 1 / -1;
 }
 .processing-layout .processing-option-head,
 .processing-layout .setting-switch {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 0;
-  min-height: 24px;
+  min-height: 20px;
   border: 0;
+}
+.processing-layout .processing-option-head > .el-switch {
+  flex: none;
+  margin-top: 1px;
 }
 .processing-layout .processing-option-label {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 .processing-layout .processing-option-label strong {
-  flex: none;
-  font-size: 13px;
+  font-size: var(--fs-2);
+  line-height: 1.4;
 }
+/* 说明文字是该开关唯一的解释来源：允许换行，绝不裁切 */
 .processing-layout .processing-option-hint {
   min-width: 0;
+  font-size: var(--fs-1);
+  color: var(--text-3);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 11px;
-  color: #8693a6;
 }
+/* 参数：标签在上、控件在下，同一字段在任何卡片里都是同一个样子 */
 .processing-layout .parameter-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 6px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: var(--space-2) var(--space-2);
+  padding-top: 2px;
 }
 .processing-layout .parameter-grid label {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  font-size: 12px;
-  color: #667085;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
 }
 .processing-layout .parameter-grid label > span:first-child {
   min-width: 0;
-  white-space: nowrap;
 }
-.processing-layout .parameter-grid .el-input-number {
-  width: 80px;
+.processing-layout .param-label {
+  font-size: var(--fs-1);
+  color: var(--text-3);
+  line-height: 1.3;
+}
+.processing-layout .param-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.processing-layout .param-control .el-input-number {
+  flex: 0 1 auto;
+  width: 100%;
+  max-width: 128px;
+  min-width: 0;
+}
+.processing-layout .param-unit {
   flex: none;
+  font-size: var(--fs-1);
+  font-style: normal;
+  color: var(--text-3);
 }
 .processing-layout .processing-option-card > .watermark-options,
 .processing-layout .processing-option-card > .logo-options {
@@ -88,9 +111,7 @@
 }
 .processing-layout .watermark-heading p,
 .processing-layout .logo-heading p {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.5;
 }
 .processing-layout .logo-select-row {
   gap: 6px 8px;
@@ -110,22 +131,49 @@
   margin: 8px 0;
 }
 .processing-layout .watermark-region > .watermark-fields {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 6px 12px;
 }
-.processing-layout .watermark-region > .watermark-fields label {
-  flex-wrap: nowrap;
-}
 .processing-layout .watermark-region > .watermark-fields .el-input-number {
-  width: 94px;
+  width: 100%;
+}
+
+/* 全局项（编码方式 / 扫光 / 预览）：单值配置不该占一张卡片 */
+.processing-globals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.processing-global {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-2);
+  color: var(--text-2);
+}
+.processing-global-select {
+  width: 136px;
+}
+.processing-global-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 .processing-options-note {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
 }
-@media (max-width: 480px) {
-  .processing-layout > .processing-option-card {
-    flex-basis: 100%;
-    padding: 8px;
+@media (max-width: 560px) {
+  .processing-global-actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
   }
 }

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
+import { CopyDocument } from "@element-plus/icons-vue";
 import { api, type Task, type TaskEvent, type Material } from "../api";
 import {
   act,
@@ -16,6 +18,7 @@ import {
   retryable,
   state,
   statusLabels,
+  taskTitleOf,
 } from "../state";
 const task = ref<Task | null>(null);
 const logs = ref<TaskEvent[]>([]);
@@ -50,6 +53,11 @@ const publishChildren = computed(() =>
     (t) => t.parent_id === task.value?.id && t.kind === "publish",
   ),
 );
+/** 标题已改为真实视频名，来源链接始终单独展示，便于复制核对。 */
+const sourceUrl = computed(() => {
+  const url = task.value?.payload.url;
+  return typeof url === "string" ? url : "";
+});
 let timer: ReturnType<typeof setInterval> | null = null;
 let generation = 0;
 let logCursor = 0;
@@ -105,32 +113,60 @@ async function cancel() {
     await act(() => load(id, generation));
   }
 }
+async function copyLink() {
+  const link = sourceUrl.value || task.value?.title || "";
+  if (!link) return;
+  try {
+    await navigator.clipboard.writeText(link);
+    ElMessage.success("链接已复制");
+  } catch {
+    ElMessage.warning("浏览器未授权剪贴板，请手动复制");
+  }
+}
 </script>
 
 <template>
   <el-drawer
     :model-value="!!drawerTask"
     title="任务详情"
-    size="560px"
+    size="600px"
     destroy-on-close
     @close="drawerTask = null"
   >
     <div v-if="task" class="task-detail">
-      <div class="detail-heading">
-        <span class="eyebrow">{{ kindLabels[task.kind] }}</span>
-        <h2>{{ task.title }}</h2>
-        <span class="status-pill" :class="task.status"
-          ><i></i>{{ statusLabels[task.status] }}</span
-        >
-      </div>
-      <div class="detail-progress">
-        <strong>{{ task.phase }}</strong><el-progress
+      <header class="detail-heading">
+        <div class="detail-heading-meta">
+          <span class="status-pill" :class="task.status"
+            ><i></i>{{ statusLabels[task.status] }}</span
+          >
+          <span class="source-tag">{{ kindLabels[task.kind] }}</span>
+          <span v-if="account" class="muted small"
+            >{{ platformNames[account.type] }} / {{ account.userName }}</span
+          >
+        </div>
+        <h2 :title="task.title">{{ taskTitleOf(task) }}</h2>
+        <p v-if="sourceUrl" class="detail-url">
+          <span class="ellipsis">{{ sourceUrl }}</span>
+          <button class="text-link small" type="button" @click="copyLink">
+            <el-icon><CopyDocument /></el-icon>复制
+          </button>
+        </p>
+      </header>
+      <div v-if="isActive(task) || task.progress !== null" class="detail-progress">
+        <div class="detail-progress-head">
+          <strong>{{ task.phase }}</strong>
+          <span v-if="task.progress !== null" class="muted small"
+            >{{ Math.round(task.progress) }}%</span
+          >
+        </div>
+        <el-progress
           v-if="task.progress !== null"
           :percentage="Math.min(100, Math.max(0, task.progress))"
-          :stroke-width="6"
+          :stroke-width="4"
+          :show-text="false"
         />
         <p v-if="isActive(task)" class="muted small">
-          您可以离开此页面，任务会在后台继续。
+          可以离开此页面，任务会在后台继续。
         </p>
       </div>
       <div
@@ -202,18 +238,67 @@ async function cancel() {
           此下载失败，后续发布任务尚未创建。重新尝试会沿用本次字幕与发布配置；如需取消字幕，请返回新建发布重新提交。
         </p>
       </section>
-      <dl class="detail-meta">
-        <dt>创建时间</dt>
-        <dd>{{ date(task.created_at) }}</dd>
-        <dt>更新时间</dt>
-        <dd>{{ date(task.updated_at) }}</dd>
-        <template v-if="account"
-          ><dt>关联账号</dt>
-          <dd>
-            {{ platformNames[account.type] }} / {{ account.userName }}
-          </dd></template
-        >
+      <dl class="detail-meta detail-meta-grid">
+        <div>
+          <dt>创建</dt>
+          <dd>{{ date(task.created_at) }}</dd>
+        </div>
+        <div>
+          <dt>更新</dt>
+          <dd>{{ date(task.updated_at) }}</dd>
+        </div>
+        <div v-if="account">
+          <dt>账号</dt>
+          <dd>{{ account.userName }}</dd>
+        </div>
       </dl>
+      <div v-if="child" class="info-box">
+        <span>后续视频处理</span
+        ><button class="text-link" @click="drawerTask = child.id">
+          {{ statusLabels[child.status] }} · {{ child.phase }} →
+        </button>
+      </div>
+      <div v-if="publishChildren.length" class="info-box">
+        <strong>后续发布任务（{{ publishChildren.length }}）</strong>
+        <p v-for="job in publishChildren" :key="job.id">
+          <button class="text-link" @click="drawerTask = job.id">
+            {{ platformNames[Number(job.payload.platform)] }} ·
+            {{ job.payload.account_name }} · {{ statusLabels[job.status] }} →
+          </button>
+        </p>
+      </div>
+      <video
+        v-if="task.result.audioPreview"
+        :src="`/api/v2/audio-previews/${task.id}/video`"
+        controls
+        class="dialog-video"
+      />
+      <pre v-if="subtitle" class="subtitle-content">{{ subtitle }}</pre>
+      <el-collapse
+        ><el-collapse-item title="运行日志" name="logs"
+          ><div class="log-list">
+            <p v-for="event in logs" :key="event.id">
+              <time>{{ date(event.created_at) }}</time>{{ event.data.message }}
+            </p>
+            <el-empty
+              v-if="!logs.length"
+              description="暂时没有日志"
+              :image-size="48"
+            /></div></el-collapse-item
+      ></el-collapse>
+      <button
+        v-if="task.detail && !failure"
+        class="text-link muted small"
+        @click="detailsOpen = !detailsOpen"
+      >
+        {{ detailsOpen ? "收起技术详情" : "展开技术详情" }}
+      </button>
+      <pre v-if="detailsOpen && !failure" class="technical-detail">{{
+        task.detail
+      }}</pre>
+    </div>
+    <el-skeleton v-else :rows="6" animated />
+    <template v-if="task" #footer>
       <div class="detail-actions">
         <el-button v-if="retryable(task)" type="primary" @click="retry(task)"
           >重新尝试</el-button
@@ -256,73 +341,78 @@ async function cancel() {
           >查看字幕</el-button
         >
       </div>
-      <video
-        v-if="task.result.audioPreview"
-        :src="`/api/v2/audio-previews/${task.id}/video`"
-        controls
-        class="dialog-video"
-      />
-      <div v-if="child" class="info-box">
-        <span>后续视频处理</span
-        ><button class="text-link" @click="drawerTask = child.id">
-          {{ statusLabels[child.status] }} · {{ child.phase }} →
-        </button>
-      </div>
-      <div v-if="publishChildren.length" class="info-box">
-        <strong>后续发布任务（{{ publishChildren.length }}）</strong>
-        <p v-for="job in publishChildren" :key="job.id">
-          <button class="text-link" @click="drawerTask = job.id">
-            {{ platformNames[Number(job.payload.platform)] }} ·
-            {{ job.payload.account_name }} · {{ statusLabels[job.status] }} →
-          </button>
-        </p>
-      </div>
-      <pre v-if="subtitle" class="subtitle-content">{{ subtitle }}</pre>
-      <el-collapse
-        ><el-collapse-item title="运行日志" name="logs"
-          ><div class="log-list">
-            <p v-for="event in logs" :key="event.id">
-              <time>{{ date(event.created_at) }}</time>{{ event.data.message }}
-            </p>
-            <el-empty
-              v-if="!logs.length"
-              description="暂时没有日志"
-              :image-size="48"
-            /></div></el-collapse-item
-      ></el-collapse>
-      <button
-        v-if="task.detail && !failure"
-        class="text-link muted small"
-        @click="detailsOpen = !detailsOpen"
-      >
-        {{ detailsOpen ? "收起技术详情" : "展开技术详情" }}
-      </button>
-      <pre v-if="detailsOpen && !failure" class="technical-detail">{{
-        task.detail
-      }}</pre>
-    </div>
-    <el-skeleton v-else :rows="6" animated />
+    </template>
   </el-drawer>
 </template>
 <style scoped>
 .download-failure {
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid #f4d7d7;
-  border-radius: 8px;
-  background: #fffafa;
-  font-size: 12px;
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border: 1px solid #f0d9d6;
+  border-radius: var(--radius-md);
+  background: var(--danger-weak);
+  font-size: var(--fs-1);
 }
 .download-failure .detail-meta {
-  margin: 0 0 12px;
-  gap: 8px;
+  margin: 0 0 var(--space-2);
+  gap: 4px;
 }
 .download-failure ol {
-  padding-left: 18px;
-  line-height: 1.7;
+  padding-left: var(--space-4);
+  line-height: 1.6;
 }
 .download-failure .technical-detail {
   margin-bottom: 0;
-  color: #5a4050;
+  color: var(--text-2);
+}
+.detail-heading-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
+}
+.detail-url {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  margin-top: var(--space-2);
+}
+.detail-url .text-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.detail-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.detail-meta-grid {
+  display: flex;
+  gap: var(--space-5);
+  margin: var(--space-3) 0;
+  grid-template-columns: none;
+}
+.detail-meta-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.detail-meta-grid dt {
+  font-size: var(--fs-1);
+  color: var(--text-4);
+}
+.detail-meta-grid dd {
+  font-size: var(--fs-1);
+  color: var(--text-2);
 }
 </style>

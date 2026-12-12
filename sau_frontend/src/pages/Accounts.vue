@@ -134,21 +134,19 @@ async function importCookie(event: Event) {
 <template>
   <div class="page-heading">
     <div>
-      <div class="eyebrow">账号管理</div>
       <h1>账号管理</h1>
-      <p>一次登录，随时选择账号发布。登录凭据仅保存在本机。</p>
+      <p>
+        {{ state.accounts.length }} 个账号 ·
+        <span class="success-text">{{ valid }} 个登录有效</span>
+        <template v-if="state.accounts.length - valid">
+          · <span class="danger-text">{{
+            state.accounts.length - valid
+          }}</span> 个需要登录 </template
+        >· 凭据仅保存在本机
+      </p>
     </div>
     <el-button type="primary" :icon="Plus" @click="dialog = true"
       >添加账号</el-button
-    >
-  </div>
-  <div class="account-stats">
-    <span
-      ><strong>{{ state.accounts.length }}</strong> 个账号</span
-    ><span><i class="status-dot success"></i>{{ valid }} 个登录有效</span
-    ><span
-      ><i class="status-dot warning"></i
-      >{{ state.accounts.length - valid }} 个需要登录</span
     >
   </div>
   <section class="panel">
@@ -159,7 +157,7 @@ async function importCookie(event: Event) {
         placeholder="搜索账号名称"
         clearable
         class="search-field"
-      /><el-select v-model="platform" style="width: 150px"
+      /><el-select v-model="platform" style="width: 140px"
         ><el-option label="全部平台" :value="0" /><el-option
           v-for="(label, id) in platformNames"
           :key="id"
@@ -168,62 +166,67 @@ async function importCookie(event: Event) {
       /></el-select>
     </div>
     <el-table :data="visible" row-key="id" height="100%"
-      ><el-table-column label="账号名称" min-width="240"
+      ><el-table-column label="账号" min-width="240"
         ><template #default="{ row }"
           ><div class="account-cell">
             <PlatformLogo :platform="row.type" />
-            <div>
-              <strong>{{ row.userName }}</strong>
-              <div class="muted small">{{ platformNames[row.type] }}</div>
-            </div>
+            <strong class="ellipsis">{{ row.userName }}</strong>
+            <span class="source-tag">{{ platformNames[row.type] }}</span>
+            <span v-if="busyAccount(row.id)" class="source-tag processed"
+              >任务处理中</span
+            >
           </div></template
         ></el-table-column
-      ><el-table-column label="登录状态" min-width="180"
+      ><el-table-column label="登录状态" width="112"
         ><template #default="{ row }"
           ><span
             class="status-pill"
             :class="row.status === 1 ? 'succeeded' : 'interrupted'"
             ><i></i>{{ row.status === 1 ? "登录有效" : "需要登录" }}</span
-          ><span v-if="busyAccount(row.id)" class="muted small account-tasking"
-            >任务处理中</span
           ></template
         ></el-table-column
-      ><el-table-column label="操作" width="270" fixed="right"
+      ><el-table-column label="操作" width="196" fixed="right"
         ><template #default="{ row }"
-          ><el-button
-            link
-            type="primary"
-            :disabled="busyAccount(row.id)"
-            @click="accountLogin(row)"
-            >{{ row.status === 1 ? "重新登录" : "扫码登录" }}</el-button
-          ><el-button link :disabled="busyAccount(row.id)" @click="check(row)"
-            >检查状态</el-button
-          ><el-dropdown
-            trigger="click"
-            @command="(value: string) => command(value, row)"
-            ><el-button link>更多</el-button
-            ><template #dropdown
-              ><el-dropdown-menu
-                ><el-dropdown-item command="rename">修改名称</el-dropdown-item
-                ><el-dropdown-item
-                  command="headed"
-                  :disabled="busyAccount(row.id)"
-                  >打开浏览器登录</el-dropdown-item
-                ><el-dropdown-item
-                  command="import"
-                  :disabled="busyAccount(row.id)"
-                  >导入登录凭据</el-dropdown-item
-                ><el-dropdown-item command="export"
-                  >导出登录凭据</el-dropdown-item
-                ><el-dropdown-item
-                  command="delete"
-                  :disabled="busyAccount(row.id)"
-                  divided
-                  >删除账号</el-dropdown-item
-                ></el-dropdown-menu
-              ></template
-            ></el-dropdown
-          ></template
+          ><div class="row-actions">
+            <el-button
+              link
+              type="primary"
+              :disabled="busyAccount(row.id)"
+              @click="accountLogin(row)"
+              >{{ row.status === 1 ? "重新登录" : "扫码登录" }}</el-button
+            ><el-button
+              link
+              :disabled="busyAccount(row.id)"
+              @click="check(row)"
+              >检查状态</el-button
+            ><el-dropdown
+              trigger="click"
+              @command="(value: string) => command(value, row)"
+              ><el-button link>更多</el-button
+              ><template #dropdown
+                ><el-dropdown-menu
+                  ><el-dropdown-item command="rename"
+                    >修改名称</el-dropdown-item
+                  ><el-dropdown-item
+                    command="headed"
+                    :disabled="busyAccount(row.id)"
+                    >打开浏览器登录</el-dropdown-item
+                  ><el-dropdown-item
+                    command="import"
+                    :disabled="busyAccount(row.id)"
+                    >导入登录凭据</el-dropdown-item
+                  ><el-dropdown-item command="export"
+                    >导出登录凭据</el-dropdown-item
+                  ><el-dropdown-item
+                    command="delete"
+                    :disabled="busyAccount(row.id)"
+                    divided
+                    >删除账号</el-dropdown-item
+                  ></el-dropdown-menu
+                ></template
+              ></el-dropdown
+            >
+          </div></template
         ></el-table-column
       ><template #empty
         ><el-empty

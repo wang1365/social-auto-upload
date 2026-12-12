@@ -5,11 +5,11 @@ import {
   Plus,
   VideoPlay,
   Promotion,
-  ArrowRight,
   Delete,
   Select,
   Edit,
   Upload,
+  FolderOpened,
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import {
@@ -58,6 +58,10 @@ const oneStep = computed(
     publishMode.value === "automatic" &&
     sourceMode.value !== "local" &&
     flow.value.step === 1,
+);
+/** Steps 1 and 2 show a single editor panel; it should own the viewport height. */
+const singlePanel = computed(
+  () => !oneStep.value && (flow.value.step === 1 || flow.value.step === 2),
 );
 watch(publishMode, (value) => localStorage.setItem("sau-publish-mode", value));
 const flowTasks = ref<Task[]>([]);
@@ -252,12 +256,40 @@ const canAutoSubmit = computed(
     selectedAccounts.value.length > 0 &&
     selectedAccounts.value.every((a) => a.status === 1),
 );
+/** Why the primary action is unavailable, shown next to the button. */
+const blockedReason = computed(() => {
+  if (initializing.value || busy.value || importing.value) return "";
+  if (oneStep.value) {
+    if (!validLinkUrl.value) return `先填入${linkName.value}链接`;
+    if (!linkDraft.value.title.trim()) return "先填写发布标题";
+    if (!selectedAccounts.value.length) return "先选择至少 1 个账号";
+    if (!selectedAccounts.value.every((a) => a.status === 1))
+      return "移除登录失效的账号";
+    return "";
+  }
+  if (flow.value.step === 1) {
+    if (sourceMode.value === "local") {
+      return materials.value.length ? "" : "先选择至少 1 条视频";
+    }
+    return validLinkUrl.value ? "" : "先填入有效链接";
+  }
+  if (flow.value.step === 3) {
+    if (!selectedAccounts.value.length) return "先选择至少 1 个账号";
+    if (!selectedAccounts.value.every((a) => a.status === 1))
+      return "移除登录失效的账号";
+    if (draft.value.items.some((i) => !i.title.trim())) return "补全每条视频的标题";
+    if (includesTencent.value && draft.value.items.some((i) => i.cover_id))
+      return "视频号不支持自定义封面";
+    if (coverBusy.value) return "封面处理中";
+    return "";
+  }
+  return "";
+});
 const onlyTencent = computed(
   () =>
     selectedAccounts.value.length > 0 &&
     selectedAccounts.value.every((a) => a.type === 2),
-);
-const includesTencent = computed(() =>
+);const includesTencent = computed(() =>
   selectedAccounts.value.some((a) => a.type === 2),
 );
 const templateOptions = ref<Record<string, string[]>>({});
@@ -876,7 +908,10 @@ async function assistTitle(action: "translate" | "recommend") {
   <div
     v-else
     class="publish-layout workflow-layout"
-    :class="{ 'automatic-layout': oneStep }"
+    :class="{
+      'automatic-layout': oneStep,
+      'fill-viewport': singlePanel && !waiting && !flowError,
+    }"
   >
     <div class="workflow-heading">
       <el-radio-group
@@ -935,7 +970,10 @@ async function assistTitle(action: "translate" | "recommend") {
     </section>
     <div
       class="publish-editor"
-      :class="{ 'youtube-source': sourceMode !== 'local' }"
+      :class="{
+        'youtube-source': sourceMode !== 'local',
+        'single-step': flow.step === 1 && !oneStep,
+      }"
       :inert="busy || (waiting && flow.step === 1)"
     >
       <section
@@ -1097,19 +1135,35 @@ async function assistTitle(action: "translate" | "recommend") {
             下载完成后进入预处理，上传前可以预览并设置封面。
           </p>
         </div>
-        <button
-          v-else-if="!materials.length"
-          class="compose-empty"
-          :disabled="importing || initializing"
-          @click="openPicker"
-        >
-          <el-icon><VideoPlay /></el-icon>
-          <span>
-            <strong>从素材库选择视频</strong
-            ><span>支持一次选择多条视频，逐条编辑发布文案</span>
-          </span>
-          <el-icon><ArrowRight /></el-icon>
-        </button>
+        <div v-else-if="!materials.length" class="compose-empty">
+          <el-icon class="compose-empty-icon"><VideoPlay /></el-icon>
+          <div class="compose-empty-body">
+            <strong>还没有选择视频</strong>
+            <span>从素材库一次选多条，或直接上传本地文件。</span>
+            <ul class="compose-empty-meta">
+              <li>可多选</li>
+              <li>逐条编辑文案</li>
+              <li>独立封面</li>
+            </ul>
+            <div class="compose-empty-actions">
+              <el-button
+                size="small"
+                type="primary"
+                :icon="FolderOpened"
+                :disabled="importing || initializing"
+                @click="openPicker"
+                >从素材库选择</el-button
+              >
+              <el-button
+                size="small"
+                :icon="Upload"
+                :disabled="importing || initializing"
+                @click="fileInput?.click()"
+                >上传本地视频</el-button
+              >
+            </div>
+          </div>
+        </div>
         <div v-else class="selected-materials">
           <div
             v-for="(m, index) in materials"
@@ -1557,7 +1611,7 @@ async function assistTitle(action: "translate" | "recommend") {
       </section>
     </aside>
     <div class="publish-footer">
-      <div>
+      <div class="publish-footer-summary">
         <strong>{{
           flow.step === 3 || oneStep
             ? `${expected} 条发布任务`
@@ -1568,7 +1622,10 @@ async function assistTitle(action: "translate" | "recommend") {
             : "下载 → 预处理 → 上传"
         }}</span>
       </div>
-      <div>
+      <div class="publish-footer-actions">
+        <span v-if="blockedReason" class="publish-blocked">{{
+          blockedReason
+        }}</span>
         <el-button
           text
           :disabled="
@@ -1724,6 +1781,44 @@ async function assistTitle(action: "translate" | "recommend") {
   padding-bottom: 54px;
   gap: 8px;
 }
+/* One panel in this step: stretch it to the viewport so no dead band appears. */
+.workflow-layout.fill-viewport {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: stretch;
+  align-items: stretch;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.workflow-layout.fill-viewport > .workflow-heading,
+.workflow-layout.fill-viewport > .workflow-status {
+  grid-column: 1 / -1;
+}
+.workflow-layout.fill-viewport > .publish-editor {
+  grid-row: 2;
+  align-items: stretch;
+  grid-template-rows: minmax(0, 1fr);
+}
+.workflow-layout.fill-viewport > .publish-preview {
+  grid-row: 2;
+  align-self: stretch;
+  justify-content: center;
+  align-content: center;
+}
+.workflow-layout.fill-viewport .compose-panel {
+  min-height: 0;
+}
+.workflow-layout.fill-viewport .compose-empty {
+  flex: 0 0 auto;
+  width: min(100% - 16px, 420px);
+  margin: auto;
+  padding: var(--space-5) var(--space-4);
+}
+.workflow-layout.fill-viewport .preview-stage {
+  flex: 1;
+  min-height: 160px;
+  max-height: none;
+  aspect-ratio: auto;
+}
 .workflow-layout .publish-editor {
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
@@ -1869,6 +1964,19 @@ async function assistTitle(action: "translate" | "recommend") {
 .workflow-layout .preview-panel {
   flex: none;
 }
+.workflow-layout.fill-viewport .preview-panel {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+.workflow-layout.fill-viewport .preview-copy {
+  flex: none;
+}
+.workflow-layout.fill-viewport .preview-stage {
+  flex: 0 0 auto;
+  min-height: 120px;
+  max-height: 200px;
+  aspect-ratio: 16 / 10;
+}
 .workflow-layout .preview-stage {
   max-height: 140px;
   aspect-ratio: 16 / 9;
@@ -1943,6 +2051,16 @@ async function assistTitle(action: "translate" | "recommend") {
   gap: 8px;
   z-index: 15;
   padding: 6px 14px;
+}
+/* In the single-panel layout the footer belongs to the grid, not the viewport. */
+.workflow-layout.fill-viewport .publish-footer {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  grid-row: 3;
+  grid-column: 1 / -1;
+  z-index: auto;
 }
 .workflow-layout .publish-footer > div {
   flex-wrap: wrap;
