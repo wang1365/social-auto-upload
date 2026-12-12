@@ -426,6 +426,18 @@
   color: var(--text-3);
   font-size: var(--fs-badge);
 }
+/* 空标签时给出可点提示，避免「未设置」看起来只是状态文字 */
+.topic-add {
+  padding: 1px 6px;
+  border: 1px dashed var(--line-2);
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: var(--fs-badge);
+}
+.topic-cell:hover .topic-add {
+  border-color: var(--brand);
+  color: var(--brand-strong);
+}
 .tag-hint {
   margin: 0 0 var(--space-3);
 }

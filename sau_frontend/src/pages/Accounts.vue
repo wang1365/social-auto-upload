@@ -250,10 +250,10 @@ async function importCookie(event: Event) {
               ><span v-if="row.tags.length > 2" class="topic-more"
                 >+{{ row.tags.length - 2 }}</span
               ></template
-            ><span v-else class="muted small">未设置</span>
+            ><span v-else class="topic-add">+ 添加话题</span>
           </button></template
         ></el-table-column
-      ><el-table-column label="操作" width="272" fixed="right"
+      ><el-table-column label="操作" width="224" fixed="right"
         ><template #default="{ row }"
           ><div class="row-actions">
             <el-button
@@ -267,7 +267,6 @@ async function importCookie(event: Event) {
               :disabled="busyAccount(row.id)"
               @click="check(row)"
               >检查状态</el-button
-            ><el-button link @click="editTags(row)">话题</el-button
             ><el-dropdown
               trigger="click"
               @command="(value: string) => command(value, row)"
