@@ -1,9 +1,10 @@
+import json
 import re
 import logging
 import shutil
 import subprocess
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
@@ -227,6 +228,16 @@ def pick_best_subtitle_language(available_languages: list[str]) -> str | None:
         if candidate.lower().startswith("en"):
             return candidate
     return normalized[0]
+
+
+def extract_youtube_public_title(url: str, proxy: str | None = None) -> str:
+    """Read public embed metadata from YouTube without login cookies."""
+    params = urlencode({"url": url, "format": "json"})
+    with YoutubeDL(build_ytdlp_options(proxy, quiet=True, socket_timeout=8)) as ydl:
+        with ydl.urlopen(f"https://www.youtube.com/oembed?{params}") as response:
+            data = json.load(response)
+    title = data.get("title") if isinstance(data, dict) else None
+    return title.strip() if isinstance(title, str) else ""
 
 
 def extract_video_metadata(url: str, proxy: str | None = None, cookiefile: str | None = None) -> dict:

@@ -134,14 +134,16 @@ for (const [value, key] of [
   });
 }
 watch(
-  () => linkDraft.value.url,
+  [sourceMode, validLinkUrl],
   () => {
     titleGeneration++;
+    titleBusy.value = "";
     originalTitle.value = "";
     translatedTitle.value = "";
     recommendations.value = [];
     titleWarning.value = "";
   },
+  { flush: "sync" },
 );
 const materials = ref<Material[]>([]);
 const fileInput = ref<HTMLInputElement>();
@@ -153,7 +155,11 @@ const current = ref<number | null>(null);
 watch([sourceMode, current], () => {
   localStorage.setItem("sau-publish-source-mode", sourceMode.value);
   previewFailed.value = false;
+});
+watch(current, () => {
+  if (titleBusy.value === "fetch") return;
   titleGeneration++;
+  titleBusy.value = "";
   recommendations.value = [];
   titleWarning.value = "";
   translatedTitle.value = "";
@@ -774,33 +780,41 @@ async function submitAutomatic() {
   }
 }
 
-async function fetchYoutubeTitle() {
-  if (!validLinkUrl.value || titleBusy.value) return;
+async function fetchLinkTitle() {
+  const url = validLinkUrl.value;
+  if (!url || titleBusy.value) return;
   const generation = ++titleGeneration;
-  const existingTitle = linkDraft.value.title;
+  const target = linkDraft.value;
+  const existingTitle = target.title;
   titleBusy.value = "fetch";
   titleWarning.value = "";
-  await act(async () => {
+  try {
     const result = await post<{
       original: string;
       translated: string;
       recommendations: string[];
       warning: string;
-    }>(`/${sourceMode.value}/title-preview`, { url: validLinkUrl.value });
-    if (generation !== titleGeneration) return;
+    }>(`/${sourceMode.value}/title-preview`, { url });
+    if (generation !== titleGeneration || linkDraft.value !== target) return;
     originalTitle.value = result.original;
     translatedTitle.value = result.translated;
     recommendations.value = result.recommendations;
     recommendationsCollapsed.value = false;
     titleWarning.value = result.warning;
-    if (linkDraft.value.title === existingTitle && !existingTitle.trim())
-      linkDraft.value.title = (result.translated || result.original).slice(
-        0,
-        200,
+    if (target.title === existingTitle) {
+      target.title = (result.translated || result.original).slice(0, 200);
+      ElMessage.success("已填入视频标题");
+    } else {
+      ElMessage.success("已抓取标题，保留本次手动编辑");
+    }
+  } catch (error) {
+    if (generation === titleGeneration && linkDraft.value === target)
+      ElMessage.error(
+        error instanceof Error ? error.message : "抓取标题失败，请重试",
       );
-    ElMessage.success("已抓取标题，可选择译文或推荐标题");
-  });
-  titleBusy.value = "";
+  } finally {
+    if (generation === titleGeneration) titleBusy.value = "";
+  }
 }
 
 async function assistTitle(action: "translate" | "recommend") {
@@ -826,7 +840,7 @@ async function assistTitle(action: "translate" | "recommend") {
     }
     recommendationsCollapsed.value = false;
   });
-  titleBusy.value = "";
+  if (generation === titleGeneration) titleBusy.value = "";
 }
 </script>
 
@@ -1045,7 +1059,7 @@ async function assistTitle(action: "translate" | "recommend") {
               plain
               :loading="titleBusy === 'fetch'"
               :disabled="!validLinkUrl || !!titleBusy"
-              @click="fetchYoutubeTitle"
+              @click="fetchLinkTitle"
               >抓取并优化标题</el-button
             >
           </div>
@@ -1074,6 +1088,10 @@ async function assistTitle(action: "translate" | "recommend") {
             >
               {{ suggestion }}
             </button>
+          </div>
+          <div v-if="!oneStep && titleWarning" class="title-warning small">
+            {{ titleWarning }}
+            <router-link to="/settings">模型设置</router-link>
           </div>
           <p v-if="!oneStep" class="muted small">
             下载完成后进入预处理，上传前可以预览并设置封面。

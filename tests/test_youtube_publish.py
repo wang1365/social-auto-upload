@@ -23,6 +23,22 @@ def test_preview_fetches_metadata_without_downloading_and_keeps_original_when_mo
     assert client.app_store.list() == []
 
 
+@pytest.mark.parametrize("metadata", [{"title": ""}, RuntimeError("sign in required")])
+def test_preview_falls_back_to_public_title_without_downloading(client, metadata):
+    shorts = "https://www.youtube.com/shorts/S_s0RJ19Ex4"
+    title = "Sanchovies Viktor Moment - Clean Moves | League of Legends"
+    options = {"side_effect": metadata} if isinstance(metadata, Exception) else {"return_value": metadata}
+    with patch.object(services, "extract_video_metadata", **options), \
+         patch.object(services, "extract_youtube_public_title", return_value=title) as public_title, \
+         patch.object(services, "download_video") as download:
+        response = client.post("/api/v2/youtube/title-preview", json={"url": shorts, "optimize": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["original"] == title
+    public_title.assert_called_once_with("https://www.youtube.com/watch?v=S_s0RJ19Ex4", proxy=None)
+    download.assert_not_called()
+    assert client.app_store.list() == []
+
+
 def test_preview_and_assistance_translate_and_offer_titles_without_exposing_provider_errors(client):
     client.put('/api/v2/settings', json={'llm': {'baseUrl': 'https://model.test/v1', 'model': 'test', 'apiKey': 'secret'}})
     with patch.object(services, 'extract_video_metadata', return_value={'title': 'A day in Tokyo'}), \
@@ -34,7 +50,8 @@ def test_preview_and_assistance_translate_and_offer_titles_without_exposing_prov
         translate.assert_called_once_with('A day in Tokyo', strict=True)
         result = client.post('/api/v2/titles/assist', json={'title': 'A day in Tokyo', 'action': 'recommend'})
         assert result.json() == {'titles': ['跟着镜头漫步东京']}
-    with patch.object(services, 'extract_video_metadata', side_effect=RuntimeError('secret')):
+    with patch.object(services, 'extract_video_metadata', side_effect=RuntimeError('secret')), \
+         patch.object(services, 'extract_youtube_public_title', side_effect=RuntimeError('secret')):
         response = client.post('/api/v2/youtube/title-preview', json={'url': URL})
         assert response.status_code == 400
         assert 'secret' not in response.text

@@ -37,7 +37,16 @@ def test_one_step_snapshots_submission_and_publishes_after_page_closes(client, s
             expect(submit).to_be_disabled()
             page.get_by_role("textbox", name=f"{'YouTube' if source == 'youtube' else 'Telegram'} 视频链接", exact=True).fill(
                 "https://youtu.be/dQw4w9WgXcQ" if source == "youtube" else "https://t.me/example_channel/16003")
-            page.get_by_placeholder("为这条视频写一个标题").fill("一步发布测试标题")
+            title = page.get_by_placeholder("为这条视频写一个标题")
+            title.fill("上一次的发布标题")
+            page.route(f"**/api/v2/{source}/title-preview", lambda route: route.fulfill(json={
+                "original": "Original video title",
+                "translated": "一步发布测试标题",
+                "recommendations": [],
+                "warning": "",
+            }))
+            page.get_by_role("button", name="抓取并优化标题", exact=True).click()
+            expect(title).to_have_value("一步发布测试标题")
             expect(submit).to_be_disabled()
             page.locator(".account-option").filter(has_text="测试账号").locator(".el-checkbox").click()
             invalid = page.locator('.account-option.invalid')
@@ -98,6 +107,48 @@ def test_one_step_snapshots_submission_and_publishes_after_page_closes(client, s
     assert len(client.app_store.list(kind="publish")) == 1
 
 
+def test_title_fetch_ignores_previous_link_and_preserves_edits_during_fetch(client):
+    with local_server(client.app) as url, sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page()
+            page.add_init_script("""(() => {
+                const fetch = window.fetch;
+                window.pendingTitles = [];
+                window.fetch = (url, options) => {
+                    if (url !== '/api/v2/youtube/title-preview') return fetch(url, options);
+                    return new Promise(resolve => window.pendingTitles.push(resolve));
+                };
+            })();""")
+            page.goto(url + "/publish")
+            page.get_by_role("button", name="YouTube 链接", exact=True).click()
+            link = page.get_by_role("textbox", name="YouTube 视频链接", exact=True)
+            title = page.get_by_role("textbox", name="预填发布标题", exact=True)
+            fetch = page.get_by_role("button", name="抓取并优化标题", exact=True)
+            link.fill("https://youtu.be/dQw4w9WgXcQ")
+            fetch.click()
+            page.wait_for_function("window.pendingTitles.length === 1")
+            link.fill("https://www.youtube.com/shorts/S_s0RJ19Ex4")
+            fetch.click()
+            page.wait_for_function("window.pendingTitles.length === 2")
+            page.evaluate("""async () => {
+                window.pendingTitles[0](Response.json({original: '旧链接标题', recommendations: []}));
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            }""")
+            expect(title).to_have_value("")
+            expect(fetch).to_be_disabled()
+            title.fill("等待时手动填写的标题")
+            page.evaluate("""() => window.pendingTitles[1](Response.json({
+                original: '新链接标题', recommendations: ['推荐标题'], warning: ''
+            }))""")
+            expect(page.get_by_role("button", name="推荐标题", exact=True)).to_be_visible()
+            expect(title).to_have_value("等待时手动填写的标题")
+            expect(fetch).to_be_enabled()
+            assert not client.app_store.list()
+        finally:
+            browser.close()
+
+
 @pytest.mark.parametrize("source", ["telegram", "youtube"])
 def test_download_process_choose_cover_then_explicitly_upload(client, cover_video, source):
     user = account(client)
@@ -116,9 +167,12 @@ def test_download_process_choose_cover_then_explicitly_upload(client, cover_vide
             page.goto(url + "/publish")
             page.get_by_role("button", name="Telegram 链接" if source == "telegram" else "YouTube 链接", exact=True).click()
             field = page.get_by_role("textbox", name="Telegram 视频链接" if source == "telegram" else "YouTube 视频链接", exact=True)
-            field.fill("https://t.me/example_channel/16003" if source == "telegram" else "https://youtu.be/dQw4w9WgXcQ")
-            with page.expect_response(lambda r: r.url.endswith(f"/api/v2/{source}/title-preview")):
-                page.get_by_role("button", name="抓取并优化标题", exact=True).click()
+            field.fill("https://t.me/example_channel/16002" if source == "telegram" else "https://youtu.be/dQw4w9WgXcQ")
+            title = page.get_by_role("textbox", name="预填发布标题", exact=True)
+            title.fill("上一个视频的标题")
+            field.fill("https://t.me/example_channel/16003" if source == "telegram" else "https://www.youtube.com/shorts/S_s0RJ19Ex4")
+            page.get_by_role("button", name="抓取并优化标题", exact=True).click()
+            expect(title).to_have_value("测试视频原标题")
             with page.expect_response(lambda r: r.url.endswith(f"/api/v2/{source}/downloads") and r.request.method == "POST") as posted:
                 page.get_by_role("button", name="开始下载", exact=True).click()
             assert posted.value.status == 202, posted.value.text()
@@ -157,7 +211,9 @@ def test_download_process_choose_cover_then_explicitly_upload(client, cover_vide
             client.app_store.update(processing_id, status="succeeded", result={"processedMaterialId": final_row["id"]})
             expect(page.get_by_role("heading", name="设置视频封面", exact=True)).to_be_visible(timeout=10000)
             page.locator(".account-option .el-checkbox").first.click()
-            page.get_by_placeholder("为这条视频写一个标题").fill("三步发布测试标题")
+            title = page.get_by_placeholder("为这条视频写一个标题")
+            expect(title).to_have_value("测试视频原标题")
+            title.fill("三步发布测试标题")
             page.get_by_role("spinbutton", name="封面时间（秒）", exact=True).fill("0.5")
             with page.expect_response(lambda r: r.url.endswith(f"/api/v2/materials/{final_row['id']}/covers") and r.request.method == "POST") as selected:
                 page.get_by_role("button", name="使用当前画面作为封面", exact=True).click()

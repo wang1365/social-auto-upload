@@ -39,6 +39,7 @@ from myUtils.youtube_downloader import (
     diagnose_download_error,
     embed_subtitle_into_video,
     extract_video_metadata,
+    extract_youtube_public_title,
     is_playlist_url,
     is_supported_youtube_url,
     is_valid_proxy_url,

@@ -675,18 +675,30 @@ def create_app(home: Path | None = None, *, start_workers=True):
         url = (telegram_video_url if telegram else youtube_video_url)(body.url)
         if not url:
             error("请输入 Telegram 公开频道的消息链接（https://t.me/频道名/消息编号）" if telegram else "请输入有效的单条 YouTube 视频链接")
-        cookie = None if telegram else services().get_youtube_cookie_path()
+        service = services()
+        cookie = None if telegram else service.get_youtube_cookie_path()
+        proxy = service.get_system_setting("download_proxy", "").strip() or None
+        metadata_failed = False
         try:
-            metadata = (services().extract_telegram_metadata if telegram else services().extract_video_metadata)(
-                url,
-                proxy=services().get_system_setting("download_proxy", "").strip() or None,
-                cookiefile=str(cookie) if cookie else None,
+            metadata = (service.extract_telegram_metadata if telegram else service.extract_video_metadata)(
+                url, proxy=proxy, cookiefile=str(cookie) if cookie else None,
             )
+            original = str(metadata.get("title") or "").strip()
         except Exception:
-            error("无法读取 Telegram 视频，请检查下载代理及该消息是否可在网页公开播放" if telegram else "读取视频标题失败，请检查链接、下载代理与 YouTube 登录凭据")
-        original = str(metadata.get("title") or "").strip()[:2000]
+            if telegram:
+                error("无法读取 Telegram 视频，请检查下载代理及该消息是否可在网页公开播放")
+            metadata_failed = True
+            original = ""
+        if not original and not telegram:
+            try:
+                original = service.extract_youtube_public_title(url, proxy=proxy)
+            except Exception:
+                pass
         if not original:
+            if metadata_failed:
+                error("读取视频标题失败，请检查链接、下载代理与 YouTube 登录凭据")
             error("未能读取视频标题，请手动填写或稍后重试")
+        original = original[:2000]
         result = {"url": url, "original": original}
         if body.optimize:
             if not configuration()["llm"]["model"]:
