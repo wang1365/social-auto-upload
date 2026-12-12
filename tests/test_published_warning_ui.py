@@ -48,12 +48,18 @@ def test_bookmark_confirmation_cancel_and_tabs_then_download_warning(client):
             expect(page.locator('.el-table__row').filter(has_text='尚未发布的视频')).to_be_visible()
             page.get_by_role('tab', name='已发布', exact=True).click()
             expect(row).to_be_visible()
-            row.get_by_role('button', name='下载', exact=True).click()
+            # 收藏行的下载入口在「更多」菜单里：先确认可用再点击，等价于旧版行内按钮
+            def download_from_row():
+                row.get_by_role('button', name='更多', exact=True).click()
+                item = page.locator('.el-dropdown-menu__item:visible', has_text='仅下载素材')
+                expect(item).to_be_enabled()
+                item.click()
+
+            download_from_row()
             expect(warning).to_be_visible()
             assert not client.app_store.list(kind='download')
             warning.get_by_role('button', name='取消', exact=True).click()
-            expect(row.get_by_role('button', name='下载', exact=True)).to_be_enabled()
-            row.get_by_role('button', name='下载', exact=True).click()
+            download_from_row()
             expect(warning).to_be_visible()
             with page.expect_response(lambda r: r.url.endswith('/api/v2/youtube/downloads') and r.status == 202) as downloaded:
                 warning.get_by_role('button', name='继续下载', exact=True).click()

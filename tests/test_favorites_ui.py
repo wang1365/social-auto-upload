@@ -75,7 +75,8 @@ def test_tags_and_automatic_title_translation_can_be_managed_in_browser(client):
             assert client.get(f"/api/v2/favorites/{row_data['id']}").json()['tags'][0]['name'] == '待剪辑'
             # A failed reread must retain previously saved source/translated titles.
             fetch.return_value = {'original_title': '', 'translated_title': '', 'title_warning': '重新抓取失败'}
-            row.get_by_role('button', name='编辑', exact=True).click()
+            row.get_by_role('button', name='更多', exact=True).click()
+            page.locator('.el-dropdown-menu__item', has_text='编辑标题标签').click()
             editor = page.get_by_role('dialog', name='编辑收藏', exact=True)
             editor.get_by_role('button', name='重新读取并翻译', exact=True).click()
             expect(editor.locator('.title-warning')).to_contain_text('重新抓取失败')
@@ -164,7 +165,8 @@ def test_collect_preview_download_history_and_publish_prefill(client, cover_vide
             page.keyboard.press('Escape')
             expect(preview).not_to_be_visible()
             with page.expect_response(lambda r: r.url.endswith('/api/v2/youtube/downloads') and r.request.method == 'POST') as downloaded:
-                row.get_by_role('button', name='下载', exact=True).click()
+                row.get_by_role('button', name='更多', exact=True).click()
+                page.locator('.el-dropdown-menu__item', has_text='仅下载素材').click()
             task_id = downloaded.value.json()['id']
             assert client.app_store.get(task_id)['payload']['publish_jobs'] == []
             page.keyboard.press('Escape')

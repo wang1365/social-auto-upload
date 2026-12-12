@@ -75,7 +75,7 @@ def test_v6_migration_backs_up_v5_and_keeps_confirmed_history(tmp_path):
     backups = list(tmp_path.glob('database.pre-v6.*.db'))
     assert len(backups) == 1
     with store.connect() as conn:
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 6
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 7
         assert conn.execute('SELECT title FROM video_favorites WHERE id=42').fetchone()[0] == '原标题'
         history = conn.execute('SELECT * FROM video_link_history WHERE url=?', (URL,)).fetchone()
         assert history['published_at'] == 'platform-confirmed' and history['downloaded_at'] == 'download'

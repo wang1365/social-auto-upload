@@ -152,7 +152,10 @@ async function copyLink() {
           </button>
         </p>
       </header>
-      <div v-if="isActive(task) || task.progress !== null" class="detail-progress">
+      <div
+        v-if="isActive(task) || task.progress !== null || task.phase"
+        class="detail-progress"
+      >
         <div class="detail-progress-head">
           <strong>{{ task.phase }}</strong>
           <span v-if="task.progress !== null" class="muted small"

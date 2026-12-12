@@ -76,7 +76,7 @@ def test_select_watermark_region_preview_and_process_without_publishing(client, 
                 if switch.get_attribute("aria-checked") == "true":
                     switch.locator("..").click()
             with page.expect_response(lambda r: r.url.endswith("/api/v2/processing-previews") and r.request.method == "POST") as posted:
-                dialog.get_by_role("button", name="生成前 10 秒预处理预览", exact=True).click()
+                dialog.get_by_role("button", name="生成前 10 秒预览", exact=True).click()
             assert posted.value.status == 202
             task_id = posted.value.json()["id"]
             assert client.app_store.claim(task_id)

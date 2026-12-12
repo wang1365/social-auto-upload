@@ -228,7 +228,17 @@ def test_download_process_choose_cover_then_explicitly_upload(client, cover_vide
             output.mkdir(parents=True, exist_ok=True)
             for width, height in [(1440, 1000), (390, 844)]:
                 page.set_viewport_size({"width": width, "height": height})
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                overflow = page.evaluate(
+                    """() => ({
+                        width: document.documentElement.scrollWidth,
+                        viewport: window.innerWidth,
+                        offenders: [...document.querySelectorAll('body *')]
+                            .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+                            .slice(0, 6)
+                            .map((el) => (el.className || el.tagName).toString().slice(0, 60)),
+                    })"""
+                )
+                assert overflow["width"] <= overflow["viewport"], (width, overflow)
                 page.screenshot(path=str(output / f"publish-cover-{source}-{width}.png"), full_page=True, animations="disabled")
             page.get_by_role("button", name="上传发布", exact=True).click()
             confirmation = page.get_by_role("dialog", name="确认上传发布", exact=True)

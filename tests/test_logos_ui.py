@@ -86,7 +86,7 @@ def test_create_logo_drag_resize_cancel_preview_and_process(client, tmp_path):
                 if switch.get_attribute('aria-checked') == 'true':
                     switch.locator('..').click()
             with page.expect_response(lambda r: r.url.endswith('/api/v2/processing-previews') and r.request.method == 'POST') as posted:
-                options.get_by_role('button', name='生成前 10 秒预处理预览', exact=True).click()
+                options.get_by_role('button', name='生成前 10 秒预览', exact=True).click()
             assert posted.value.status == 202
             preview_id = posted.value.json()['id']
             config = client.app_store.get(preview_id)['payload']['config']

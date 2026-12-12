@@ -22,7 +22,7 @@ def test_publish_material_selection_across_pages_and_picker_modes(client):
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(url + "/publish")
-            page.get_by_role("button", name="从素材库选择视频").click()
+            page.get_by_role("button", name="选择素材", exact=True).click()
             picker = page.get_by_role("dialog", name="选择视频素材", exact=True)
             expect(picker.locator(".el-table__body tr")).to_have_count(20)
             expect(picker.locator(".el-table__header .el-checkbox")).to_be_visible()

@@ -115,7 +115,7 @@ def test_v5_migration_keeps_favorites_and_backs_up_existing_v4_data(tmp_path):
     with store.connect() as conn:
         row = conn.execute('SELECT * FROM video_favorites WHERE id=42').fetchone()
         assert row['title'] == '保留标题' and row['note'] == '保留备注' and row['original_title'] == ''
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 6
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 7
     with sqlite3.connect(backups[0]) as conn:
         assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
         assert conn.execute('SELECT title FROM video_favorites WHERE id=42').fetchone()[0] == '保留标题'
