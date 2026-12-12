@@ -391,6 +391,106 @@
 .account-option.invalid .account-option-name strong {
   color: var(--text-4);
 }
+/* 账号 → 主题标签：表格里只露前两个，完整列表走编辑弹窗 */
+.topic-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.topic-cell:hover .muted {
+  color: var(--brand);
+}
+.topic-pill {
+  flex: none;
+  max-width: 108px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-weak);
+  color: var(--brand-strong);
+  font-size: var(--fs-badge);
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topic-more {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-badge);
+}
+.tag-hint {
+  margin: 0 0 var(--space-3);
+}
+.tag-suggest {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+.tag-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-pill);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--fs-badge);
+  line-height: 1.5;
+  cursor: pointer;
+}
+.tag-chip:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.tag-chip.active {
+  border-color: var(--brand);
+  background: var(--brand-weak);
+  color: var(--brand-strong);
+}
+.tag-selected {
+  margin-top: var(--space-4);
+}
+.tag-selected-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2);
+  min-height: 68px;
+  max-height: 148px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.tag-selected-list .topic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: none;
+}
+.tag-selected-list .topic-pill button {
+  border: 0;
+  background: none;
+  padding: 0 0 0 2px;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.65;
+}
+.tag-selected-list .topic-pill button:hover {
+  opacity: 1;
+}
 .copy-form {
   flex: 1;
   min-height: 0;

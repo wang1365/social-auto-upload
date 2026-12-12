@@ -1001,6 +1001,55 @@
         }
       }
     },
+    "/api/v2/accounts/{account_id}/tags": {
+      "put": {
+        "summary": "Set Account Tags",
+        "operationId": "set_account_tags_api_v2_accounts__account_id__tags_put",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountTagsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/accounts/{account_id}/login": {
       "post": {
         "summary": "Login",
@@ -3012,6 +3061,13 @@
           "platform": {
             "type": "string",
             "title": "Platform"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
           }
         },
         "type": "object",
@@ -3050,6 +3106,22 @@
           "name"
         ],
         "title": "AccountInput"
+      },
+      "AccountTagsInput": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Tags"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AccountTagsInput",
+        "description": "账号关联的主题标签：勾选账号时自动带入发布话题。"
       },
       "AudioEdit": {
         "properties": {

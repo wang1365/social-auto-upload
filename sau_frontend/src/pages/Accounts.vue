@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Plus, Search, Refresh, User } from "@element-plus/icons-vue";
+import { Plus, Search, Refresh, User, PriceTag } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, post, type Account } from "../api";
 import {
@@ -22,6 +22,10 @@ const name = ref(""),
   newPlatform = ref(3);
 const cookieInput = ref<HTMLInputElement>();
 const importTarget = ref<Account | null>(null);
+const tagTarget = ref<Account | null>(null);
+const tagDraft = ref<string[]>([]);
+const tagText = ref("");
+const tagBusy = ref(false);
 const visible = computed(() =>
   state.accounts.filter(
     (a) =>
@@ -32,8 +36,56 @@ const visible = computed(() =>
 const valid = computed(
   () => state.accounts.filter((a) => a.status === 1).length,
 );
+/** 已有话题汇总，作为编辑时的候选，减少重复输入。 */
+const tagSuggestions = computed(() =>
+  [...new Set(state.accounts.flatMap((a) => a.tags || []))].sort((a, b) =>
+    a.localeCompare(b, "zh-Hans-CN"),
+  ),
+);
 const busyAccount = (id: number) =>
   state.tasks.some((t) => t.account_id === id && isActive(t));
+const tagTitle = (account: Account) =>
+  account.tags?.length
+    ? account.tags.map((tag) => `#${tag}`).join(" ")
+    : "点击设置：勾选账号时自动带入的话题";
+function editTags(account: Account) {
+  tagTarget.value = account;
+  tagDraft.value = [...(account.tags || [])];
+  tagText.value = "";
+}
+function addTag() {
+  const tag = tagText.value.trim().replace(/^#+/, "").trim();
+  if (!tag) return;
+  if (!tagDraft.value.includes(tag)) tagDraft.value.push(tag);
+  tagText.value = "";
+}
+function toggleTag(tag: string) {
+  const index = tagDraft.value.indexOf(tag);
+  if (index >= 0) tagDraft.value.splice(index, 1);
+  else tagDraft.value.push(tag);
+}
+function popTag() {
+  tagDraft.value.pop();
+}
+async function saveTags() {
+  const target = tagTarget.value;
+  if (!target) return;
+  tagBusy.value = true;
+  await act(async () => {
+    await api(`/accounts/${target.id}/tags`, {
+      method: "PUT",
+      body: JSON.stringify({ tags: tagDraft.value }),
+    });
+    tagTarget.value = null;
+    await refresh();
+    ElMessage.success(
+      tagDraft.value.length
+        ? `已保存 ${tagDraft.value.length} 个话题，勾选该账号时会自动带入`
+        : "已清空该账号的话题",
+    );
+  });
+  tagBusy.value = false;
+}
 async function create() {
   if (!name.value.trim()) {
     ElMessage.warning("请输入账号名称");
@@ -185,7 +237,23 @@ async function importCookie(event: Event) {
             ><i></i>{{ row.status === 1 ? "登录有效" : "需要登录" }}</span
           ></template
         ></el-table-column
-      ><el-table-column label="操作" width="196" fixed="right"
+      ><el-table-column label="主题标签" min-width="220"
+        ><template #default="{ row }"
+          ><button
+            class="topic-cell"
+            :title="tagTitle(row)"
+            @click="editTags(row)"
+          >
+            <template v-if="row.tags?.length"
+              ><span v-for="tag in row.tags.slice(0, 2)" :key="tag" class="topic-pill"
+                >#{{ tag }}</span
+              ><span v-if="row.tags.length > 2" class="topic-more"
+                >+{{ row.tags.length - 2 }}</span
+              ></template
+            ><span v-else class="muted small">未设置</span>
+          </button></template
+        ></el-table-column
+      ><el-table-column label="操作" width="272" fixed="right"
         ><template #default="{ row }"
           ><div class="row-actions">
             <el-button
@@ -199,6 +267,7 @@ async function importCookie(event: Event) {
               :disabled="busyAccount(row.id)"
               @click="check(row)"
               >检查状态</el-button
+            ><el-button link @click="editTags(row)">话题</el-button
             ><el-dropdown
               trigger="click"
               @command="(value: string) => command(value, row)"
@@ -291,4 +360,64 @@ async function importCookie(event: Event) {
       ></template
     ></el-dialog
   >
+  <el-dialog
+    :model-value="!!tagTarget"
+    :title="`主题标签 · ${tagTarget?.userName || ''}`"
+    width="520px"
+    class="tag-dialog"
+    @update:model-value="(value: boolean) => !value && (tagTarget = null)"
+  >
+    <p class="muted small tag-hint">
+      在发布页勾选该账号时，这些话题会自动填入文案的话题框（只追加，不覆盖已有话题）。
+    </p>
+    <el-input
+      v-model="tagText"
+      maxlength="40"
+      placeholder="输入话题后按回车添加，例如：宠物日常"
+      @keyup.enter="addTag"
+      @keydown.delete="tagText || popTag()"
+    >
+      <template #append
+        ><el-button :disabled="!tagText.trim()" @click="addTag"
+          >添加</el-button
+        ></template
+      >
+    </el-input>
+    <div v-if="tagSuggestions.length" class="tag-suggest">
+      <span class="muted small">账号里用过</span>
+      <button
+        v-for="tag in tagSuggestions.slice(0, 12)"
+        :key="tag"
+        type="button"
+        class="tag-chip"
+        :class="{ active: tagDraft.includes(tag) }"
+        @click="toggleTag(tag)"
+      >
+        #{{ tag }}
+      </button>
+    </div>
+    <div class="tag-selected">
+      <span class="muted small">已选 {{ tagDraft.length }} 个</span>
+      <div class="tag-selected-list">
+        <span v-for="(tag, index) in tagDraft" :key="tag" class="topic-pill">
+          #{{ tag }}<button
+            type="button"
+            :aria-label="`移除话题 ${tag}`"
+            @click="tagDraft.splice(index, 1)"
+          >
+            ×
+          </button>
+        </span>
+        <span v-if="!tagDraft.length" class="muted small"
+          >还没有话题，勾选该账号时不会带入内容</span
+        >
+      </div>
+    </div>
+    <template #footer
+      ><el-button @click="tagTarget = null">取消</el-button
+      ><el-button type="primary" :loading="tagBusy" @click="saveTags"
+        >保存</el-button
+      ></template
+    >
+  </el-dialog>
 </template>

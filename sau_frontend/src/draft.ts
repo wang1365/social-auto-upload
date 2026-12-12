@@ -58,3 +58,20 @@ export function fillItems(
     tags: values.tags ? [...values.tags] : item.tags,
   }));
 }
+/**
+ * 账号关联的话题追加到每条素材，去重且不覆盖已有内容。
+ * 返回受影响的条数，0 表示无需提示。
+ */
+export function appendTags(items: PublishItem[], tags: string[]) {
+  const extra = [...new Set(tags.map((tag) => tag.trim().replace(/^#+/, "")))]
+    .filter(Boolean)
+    .filter((tag) => !items.every((item) => item.tags.includes(tag)));
+  let touched = 0;
+  for (const item of items) {
+    const added = extra.filter((tag) => !item.tags.includes(tag));
+    if (!added.length) continue;
+    item.tags = [...item.tags, ...added];
+    touched++;
+  }
+  return { count: touched, tags: extra };
+}

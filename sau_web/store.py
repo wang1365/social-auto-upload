@@ -135,6 +135,21 @@ class Store:
                     PRAGMA user_version=6;
                     COMMIT;
                 """)
+            if version < 7:
+                if version >= 6:
+                    backup = self.database.with_name(f"database.pre-v7.{uuid.uuid4().hex[:8]}.db")
+                    with closing(sqlite3.connect(backup)) as destination:
+                        conn.backup(destination)
+                conn.executescript("""
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS account_tags (
+                        account_id INTEGER PRIMARY KEY,
+                        tags TEXT NOT NULL DEFAULT '[]',
+                        updated_at TEXT NOT NULL
+                    );
+                    PRAGMA user_version=7;
+                    COMMIT;
+                """)
 
     @staticmethod
     def decode(row):
@@ -144,6 +159,36 @@ class Store:
         data["payload"] = json.loads(data["payload"])
         data["result"] = json.loads(data["result"])
         return data
+
+    def account_tags(self):
+        """{account_id: [topic, ...]} — 账号关联的主题标签，缺省为空。"""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT account_id, tags FROM account_tags").fetchall()
+        result = {}
+        for row in rows:
+            try:
+                tags = json.loads(row["tags"])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(tags, list):
+                clean = [tag for tag in tags if isinstance(tag, str) and tag]
+                if clean:
+                    result[row["account_id"]] = clean
+        return result
+
+    def set_account_tags(self, account_id, tags):
+        with self.connect() as conn:
+            conn.execute(
+                """INSERT INTO account_tags(account_id, tags, updated_at) VALUES(?,?,?)
+                   ON CONFLICT(account_id) DO UPDATE
+                   SET tags=excluded.tags, updated_at=excluded.updated_at""",
+                (account_id, json.dumps(list(tags), ensure_ascii=False), now()),
+            )
+        return list(tags)
+
+    def drop_account_tags(self, account_id):
+        with self.connect() as conn:
+            conn.execute("DELETE FROM account_tags WHERE account_id=?", (account_id,))
 
     def get(self, task_id):
         with self.connect() as conn:

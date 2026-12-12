@@ -192,6 +192,11 @@ def create_app(home: Path | None = None, *, start_workers=True):
             error("账号不存在", 404)
         return dict(row)
 
+    def with_tags(row, tags=None):
+        """附带账号的主题标签，前端勾选账号后据此自动带入发布话题。"""
+        table = store.account_tags() if tags is None else tags
+        return {**row, "tags": table.get(row["id"], [])}
+
     def material(material_id):
         with store.connect() as conn:
             row = conn.execute(
@@ -264,7 +269,8 @@ def create_app(home: Path | None = None, *, start_workers=True):
 
     @app.get(API + "/accounts", response_model=list[schemas.Account])
     def accounts():
-        return services().AccountService().list_accounts()
+        tags = store.account_tags()
+        return [with_tags(row, tags) for row in services().AccountService().list_accounts()]
 
     @app.post(API + "/accounts", response_model=schemas.Account, status_code=201)
     def create_account(body: schemas.AccountInput):
@@ -275,7 +281,11 @@ def create_app(home: Path | None = None, *, start_workers=True):
             )
             account_id = cursor.lastrowid
         store.event(None, "accounts", {})
-        return {**account(account_id), "platform": PLATFORMS[body.platform]["name"]}
+        return {
+            **account(account_id),
+            "platform": PLATFORMS[body.platform]["name"],
+            "tags": [],
+        }
 
     @app.patch(API + "/accounts/{account_id}", response_model=schemas.Account)
     def rename_account(account_id: int, body: schemas.AccountInput):
@@ -287,7 +297,19 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 "UPDATE user_info SET userName=? WHERE id=?", (body.name, account_id)
             )
         store.event(None, "accounts", {})
-        return {**account(account_id), "platform": PLATFORMS[row["type"]]["name"]}
+        return {
+            **account(account_id),
+            "platform": PLATFORMS[row["type"]]["name"],
+            "tags": store.account_tags().get(account_id, []),
+        }
+
+    @app.put(API + "/accounts/{account_id}/tags", response_model=schemas.Account)
+    def set_account_tags(account_id: int, body: schemas.AccountTagsInput):
+        row = account(account_id)
+        with mutation_lock:
+            tags = store.set_account_tags(account_id, body.tags)
+        store.event(None, "accounts", {})
+        return {**row, "platform": PLATFORMS[row["type"]]["name"], "tags": tags}
 
     @app.delete(API + "/accounts/{account_id}", status_code=204)
     def delete_account(account_id: int):
@@ -304,6 +326,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
                     raise Conflict(str(exc)) from None
             path.unlink(missing_ok=True)
             conn.execute("DELETE FROM user_info WHERE id=?", (account_id,))
+        store.drop_account_tags(account_id)
         store.event(None, "accounts", {})
         return Response(status_code=204)
 

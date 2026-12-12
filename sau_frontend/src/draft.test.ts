@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillItems, restoreDraft } from "./draft";
+import { appendTags, fillItems, restoreDraft } from "./draft";
 
 describe("发布草稿", () => {
   it("损坏或旧格式草稿不会阻止页面打开", () => {
@@ -37,5 +37,21 @@ describe("发布草稿", () => {
     result[0].tags.push("只改第一条");
     expect(result[1].tags).toEqual(["新话题"]);
     expect(items[0].tags).toEqual(["旧话题"]);
+  });
+  it("账号话题追加到每条素材，去重且不动已有顺序", () => {
+    const items = [1, 2].map((id) => ({
+      material_id: id,
+      title: `视频${id}`,
+      description: "",
+      tags: id === 1 ? ["手写话题"] : [],
+    }));
+    const first = appendTags(items, ["#游戏", "游戏", " 高光时刻 "]);
+    expect(first.count).toBe(2);
+    expect(items[0].tags).toEqual(["手写话题", "游戏", "高光时刻"]);
+    expect(items[1].tags).toEqual(["游戏", "高光时刻"]);
+    // 再次勾选同一批账号不重复追加，也不产生提示
+    const again = appendTags(items, ["游戏", "高光时刻"]);
+    expect(again.count).toBe(0);
+    expect(items[0].tags).toEqual(["手写话题", "游戏", "高光时刻"]);
   });
 });

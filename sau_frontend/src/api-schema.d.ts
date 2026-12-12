@@ -319,6 +319,23 @@ export interface paths {
     patch: operations["rename_account_api_v2_accounts__account_id__patch"];
     trace?: never;
   };
+  "/api/v2/accounts/{account_id}/tags": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Account Tags */
+    put: operations["set_account_tags_api_v2_accounts__account_id__tags_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/accounts/{account_id}/login": {
     parameters: {
       query?: never;
@@ -1059,6 +1076,8 @@ export interface components {
       status: number;
       /** Platform */
       platform: string;
+      /** Tags */
+      tags?: string[];
     };
     /** AccountInput */
     AccountInput: {
@@ -1069,6 +1088,14 @@ export interface components {
       platform: 1 | 2 | 3 | 4;
       /** Name */
       name: string;
+    };
+    /**
+     * AccountTagsInput
+     * @description 账号关联的主题标签：勾选账号时自动带入发布话题。
+     */
+    AccountTagsInput: {
+      /** Tags */
+      tags?: string[];
     };
     /** AudioEdit */
     AudioEdit: {
@@ -2686,6 +2713,41 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["AccountInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Account"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_account_tags_api_v2_accounts__account_id__tags_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountTagsInput"];
       };
     };
     responses: {

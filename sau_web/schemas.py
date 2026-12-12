@@ -17,6 +17,26 @@ class AccountInput(Input):
     name: str = Field(min_length=1, max_length=80)
 
 
+class AccountTagsInput(Input):
+    """账号关联的主题标签：勾选账号时自动带入发布话题。"""
+
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("tags")
+    @classmethod
+    def clean(cls, tags: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for raw in tags:
+            tag = raw.strip().lstrip("#＃").strip()
+            if not tag:
+                continue
+            if len(tag) > 40:
+                raise ValueError("单个话题不能超过 40 个字符")
+            if tag not in cleaned:
+                cleaned.append(tag)
+        return cleaned
+
+
 class LoginInput(Input):
     headed: bool = False
 
@@ -332,6 +352,7 @@ class Account(BaseModel):
     userName: str
     status: int
     platform: str
+    tags: list[str] = Field(default_factory=list)
 
 
 class Material(BaseModel):

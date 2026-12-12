@@ -33,7 +33,7 @@ import {
   state,
   titleOf,
 } from "../state";
-import { emptyDraft, fillItems, restoreDraft } from "../draft";
+import { appendTags, emptyDraft, fillItems, restoreDraft } from "../draft";
 import MaterialBrowser from "../components/MaterialBrowser.vue";
 import TaskTable from "../components/TaskTable.vue";
 import ProcessingOptions from "../components/ProcessingOptions.vue";
@@ -475,6 +475,36 @@ function toggleAccount(id: number, valid: boolean) {
     ? draft.value.account_ids.filter((value) => value !== id)
     : [...draft.value.account_ids, id];
 }
+/**
+ * 账号关联了主题标签：新勾选的账号把话题带进所选素材的文案。
+ * 只做追加（去重、不覆盖手写内容），取消勾选不回收，避免误删用户自己加的话题。
+ */
+let appliedAccounts = new Set(draft.value.account_ids);
+let autoTagBuffer: string[] = [];
+let autoTagTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => [...draft.value.account_ids],
+  (ids) => {
+    const added = ids.filter((id) => !appliedAccounts.has(id));
+    appliedAccounts = new Set(ids);
+    if (!added.length || !draft.value.items.length) return;
+    const extra = [
+      ...new Set(
+        added.flatMap((id) => state.accounts.find((a) => a.id === id)?.tags || []),
+      ),
+    ];
+    const { count, tags } = appendTags(draft.value.items, extra);
+    if (!count) return;
+    // 连续勾选多个账号时只提示一次，避免消息条堆叠挡住页面
+    autoTagBuffer.push(...tags);
+    clearTimeout(autoTagTimer);
+    autoTagTimer = setTimeout(() => {
+      const merged = [...new Set(autoTagBuffer)];
+      autoTagBuffer = [];
+      ElMessage.success(`已带入话题 ${merged.map((t) => "#" + t).join(" ")}`);
+    }, 400);
+  },
+);
 function bulkFill() {
   const values: Partial<PublishItem> = {};
   if (fillTitle.value) values.title = bulkTitle.value;
@@ -991,7 +1021,7 @@ async function assistTitle(action: "translate" | "recommend") {
             }}</span>
           </div>
           <div
-            v-if="flow.step === 1 && sourceMode === 'local'"
+            v-if="flow.step === 1 && sourceMode === 'local' && materials.length"
             class="publish-source-actions"
           >
             <el-button
@@ -1152,7 +1182,7 @@ async function assistTitle(action: "translate" | "recommend") {
                 :icon="FolderOpened"
                 :disabled="importing || initializing"
                 @click="openPicker"
-                >从素材库选择</el-button
+                >选择素材</el-button
               >
               <el-button
                 size="small"
@@ -1311,6 +1341,11 @@ async function assistTitle(action: "translate" | "recommend") {
               chosen: draft.account_ids.includes(a.id),
               invalid: a.status !== 1,
             }"
+            :title="
+              a.tags?.length
+                ? `勾选后自动带入：${a.tags.map((t) => '#' + t).join(' ')}`
+                : undefined
+            "
           >
             <el-checkbox
               :value="a.id"
@@ -1881,6 +1916,19 @@ async function assistTitle(action: "translate" | "recommend") {
   min-height: 30px;
   padding: 4px 7px;
 }
+/* 账号栏只有 230px，名称与平台信息并排会把两边都挤成省略号，改成上下两行 */
+.workflow-layout .account-options .account-option-name {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.workflow-layout .account-options .account-option-name strong {
+  width: 100%;
+}
+.workflow-layout .account-options .account-option-name small {
+  margin-top: 1px;
+  line-height: 1.25;
+}
 .workflow-layout .account-option .platform-avatar {
   width: 22px;
   height: 22px;
@@ -2070,6 +2118,8 @@ async function assistTitle(action: "translate" | "recommend") {
   .workflow-layout .publish-editor {
     display: flex;
     flex-direction: column;
+    /* 桌面网格用 align-items: start，切回纵向后必须拉伸，否则面板按长标题撑宽、页面横向溢出 */
+    align-items: stretch;
   }
   .automatic-layout .material-panel {
     display: flex;
