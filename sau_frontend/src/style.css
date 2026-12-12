@@ -1609,6 +1609,18 @@ svg {
   margin-top: 8px;
   line-height: 1.8;
 }
+.field-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--fs-1);
+}
+/* 模型类型标记紧贴输入框，说明文字放在它下面 */
+.model-kind {
+  margin-top: var(--space-1);
+  align-self: flex-start;
+}
 .cookie-card {
   width: 100%;
   border: 1px solid #e7edf5;

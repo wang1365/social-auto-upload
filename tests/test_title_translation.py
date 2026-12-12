@@ -4,7 +4,7 @@ import pytest
 
 from tests.test_web import client
 from sau_core import services
-from sau_core.title_translation import translate_title_to_zh
+from sau_core.title_translation import recommend_titles, translate_title_to_zh
 
 
 def test_translation_defaults_and_key_is_never_returned(client):
@@ -97,3 +97,53 @@ def test_download_uses_chinese_title_for_filename_and_material(client, translate
     material = services.MaterialService().list_materials()[0]
     assert material['video_title'] == 'A day in Tokyo'
     assert material['video_title_zh'] == translated
+
+
+@pytest.mark.parametrize('model', ['qwen-mt-flash', 'qwen-mt-plus', 'qwen-mt-lite', 'Qwen-MT-Plus'])
+def test_qwen_mt_uses_translation_options_single_turn(client, model):
+    """百炼 Qwen-MT 只接受一条 user 消息，语种靠 translation_options 传入。"""
+    assert client.put('/api/v2/settings', json={
+        'llm': {
+            'baseUrl': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+            'model': model,
+            'apiKey': 'secret-key',
+        },
+    }).status_code == 200
+    response = Mock()
+    response.json.return_value = {'choices': [{'message': {'content': '东京美好的一天'}}]}
+    with patch('sau_core.title_translation.requests.Session') as session:
+        session.return_value.__enter__.return_value.post.return_value = response
+        assert translate_title_to_zh('A beautiful day in Tokyo') == '东京美好的一天'
+        call = session.return_value.__enter__.return_value.post.call_args
+    assert call.args[0] == 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
+    payload = call.kwargs['json']
+    assert payload['model'] == model
+    assert payload['messages'] == [{'role': 'user', 'content': 'A beautiful day in Tokyo'}]
+    assert payload['translation_options'] == {'source_lang': 'auto', 'target_lang': 'Chinese'}
+    # 翻译模型不接受 system 消息和采样参数，避免被拒绝或被忽略。
+    assert 'max_tokens' not in payload and 'temperature' not in payload
+
+
+def test_qwen_mt_failure_points_at_the_compatible_endpoint(client):
+    assert client.put('/api/v2/settings', json={
+        'llm': {'baseUrl': 'https://api.openai.com/v1', 'model': 'qwen-mt-flash', 'apiKey': 'secret-key'},
+    }).status_code == 200
+    with patch('sau_core.title_translation.requests.Session') as session:
+        session.return_value.__enter__.return_value.post.side_effect = RuntimeError('boom')
+        response = client.post('/api/v2/settings/translation/test')
+    assert response.status_code == 400
+    assert 'compatible-mode' in response.json()['message']
+
+
+def test_recommend_titles_rejects_translation_only_model(client):
+    assert client.put('/api/v2/settings', json={
+        'llm': {
+            'baseUrl': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+            'model': 'qwen-mt-flash',
+            'apiKey': 'secret-key',
+        },
+    }).status_code == 200
+    with patch('sau_core.title_translation.requests.Session') as session:
+        with pytest.raises(ValueError, match='翻译专用模型'):
+            recommend_titles('A beautiful day in Tokyo')
+        session.assert_not_called()

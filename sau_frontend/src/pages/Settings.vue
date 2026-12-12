@@ -43,6 +43,16 @@ const settings = ref<Settings>({
 const apiKey = ref("");
 const clearApiKey = ref(false);
 const testingTranslation = ref(false);
+/* 阿里云百炼 Qwen-MT 只能翻译，地址与模型一起填好，省得记 compatible-mode 路径 */
+const DASHSCOPE_COMPATIBLE_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+const translationOnlyModel = computed(() =>
+  settings.value.llm.model.trim().toLowerCase().startsWith("qwen-mt"),
+);
+function useQwenMtPreset() {
+  settings.value.llm.baseUrl = DASHSCOPE_COMPATIBLE_BASE;
+  settings.value.llm.model = "qwen-mt-flash";
+  ElMessage.info("已填入百炼兼容地址与 qwen-mt-flash，保存并填写百炼 API 密钥后即可翻译");
+}
 const loaded = ref(false);
 const original = ref("");
 const busy = ref(false);
@@ -375,15 +385,34 @@ async function clearCookie() {
               placeholder="https://api.openai.com/v1"
             />
             <p class="field-hint">
-              支持兼容 OpenAI Chat Completions 的服务及本地模型，填写包含 /v1
-              的基础地址。标题会发送给此服务进行翻译。
-            </p></el-form-item
+              填写包含 /v1 的基础地址，支持兼容 OpenAI Chat Completions
+              的服务与本地模型。百炼翻译模型填
+              <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>。
+            </p>
+            <el-button size="small" @click="useQwenMtPreset"
+              >填入阿里云百炼 Qwen-MT 地址</el-button
+            ></el-form-item
           >
           <el-form-item label="模型名称"
             ><el-input
               v-model="settings.llm.model"
               placeholder="填写服务商提供的模型名称"
-          /></el-form-item>
+            />
+            <el-tag
+              v-if="translationOnlyModel"
+              size="small"
+              type="warning"
+              effect="plain"
+              class="model-kind"
+              >翻译专用模型 · 不能生成推荐标题</el-tag
+            >
+            <p class="field-hint">
+              翻译专用模型：<code>qwen-mt-plus</code> 质量最好、
+              <code>qwen-mt-flash</code> 通用首选、<code>qwen-mt-lite</code>
+              最快；只做单轮翻译，需要推荐标题时请换用
+              <code>qwen-plus</code> 等通用模型。
+            </p></el-form-item
+          >
           <el-form-item label="API 密钥"
             ><el-input
               v-model="apiKey"
