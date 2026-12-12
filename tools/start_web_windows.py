@@ -55,6 +55,8 @@ $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue 
         root = self.root.as_posix().casefold()
         marker = any(value in command for value in (
             "sau_web.launcher", "sau-web", "/node_modules/vite/", "/tools/start_web_windows.py",
+        )) or bool(re.search(
+            r"/node_modules/\.bin/+\.\./vite/bin/vite\.js(?:[\"\']|\s|$)", command,
         ))
         if not marker:
             return False

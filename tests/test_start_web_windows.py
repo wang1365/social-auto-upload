@@ -125,3 +125,21 @@ def test_native_windows_refuses_unrelated_port_owner(fake_servers):
     finally:
         other.terminate()
         other.wait(timeout=10)
+
+
+def test_owned_recognizes_vite_through_windows_node_modules_bin_symlink(tmp_path):
+    launcher = WindowsLauncher(tmp_path)
+    process = {
+        "CommandLine": f'"node" "{tmp_path}\\sau_frontend\\node_modules\\.bin\\..\\vite\\bin\\vite.js" --host 127.0.0.1'
+    }
+
+    assert launcher.owned(30848, {30848: process})
+
+
+def test_owned_rejects_vite_from_another_project_with_node_modules_bin_symlink(tmp_path):
+    launcher = WindowsLauncher(tmp_path / "social-auto-upload")
+    process = {
+        "CommandLine": '"node" "D:\\other-project\\node_modules\\.bin\\..\\vite\\bin\\vite.js" --host 127.0.0.1'
+    }
+
+    assert not launcher.owned(30848, {30848: process})
