@@ -96,6 +96,8 @@ class PublishItem(Input):
     cover_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     # 抖音横封面单独取图：为空时沿用 cover_id，保持旧的单封面行为
     cover_landscape_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    # 小红书：填好文案后只暂存草稿并保留编辑页，由人工修订后手动发布
+    draft_only: bool = False
 
     @field_validator("tags")
     @classmethod

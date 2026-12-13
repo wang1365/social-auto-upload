@@ -4,11 +4,14 @@ export interface Draft {
   items: PublishItem[];
   account_ids: number[];
   request_key: string;
+  /** 只暂存草稿，由人工修订后手动发布（仅小红书） */
+  draft_only: boolean;
 }
 export const emptyDraft = (): Draft => ({
   items: [],
   account_ids: [],
   request_key: crypto.randomUUID(),
+  draft_only: false,
 });
 export function restoreDraft(raw: string | null): Draft {
   try {
@@ -43,6 +46,7 @@ export function restoreDraft(raw: string | null): Draft {
         typeof value.request_key === "string" && value.request_key.length >= 8
           ? value.request_key
           : crypto.randomUUID(),
+      draft_only: value.draft_only === true,
     };
   } catch {
     return emptyDraft();

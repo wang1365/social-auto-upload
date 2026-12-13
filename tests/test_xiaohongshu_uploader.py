@@ -3,6 +3,7 @@ import base64
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from patchright.async_api import Error as BrowserError
@@ -164,8 +165,40 @@ class XiaohongshuUploaderTests(unittest.TestCase):
         body = FakeLocator("body")
         body.inner_text = AsyncMock(return_value="安全限制\n当前网络存在风险，请切换可靠网络后重试\n300012")
         page._children["body"] = body
-        with self.assertRaisesRegex(RuntimeError, "网络.*300012"):
+        with self.assertRaises(xhs_main.XhsRiskControlError):
             asyncio.run(xhs_main._find_xhs_qrcode_locator(page))
+
+    def test_headless_login_is_upgraded_when_a_desktop_is_available(self):
+        with patch.object(xhs_main, "_display_available", return_value=True):
+            self.assertFalse(xhs_main._effective_headless(True))
+            self.assertFalse(xhs_main._effective_headless(False))
+        with patch.object(xhs_main, "_display_available", return_value=False):
+            self.assertTrue(xhs_main._effective_headless(True))
+            self.assertFalse(xhs_main._effective_headless(False))
+
+    def test_qrcode_refresh_reemits_when_platform_rotates_the_image(self):
+        new_src = "data:image/png;base64," + base64.b64encode(b"rotated").decode()
+        page, _ = self.qrcode_page(FakeLocator("qrcode", count=1, src=new_src))
+        received = []
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "qr.png"
+            path.write_bytes(b"stale")
+            info = {"image_path": str(path), "image_data_url": "data:image/png;base64,c3RhbGU="}
+            with patch.object(xhs_main, "decode_qrcode_from_path", return_value=None):
+                refreshed = asyncio.run(xhs_main._refresh_xhs_qrcode(page, info, received.append))
+            self.assertEqual(refreshed["image_data_url"], new_src)
+            self.assertEqual(path.read_bytes(), b"rotated")
+        self.assertEqual(received[0]["image_data_url"], new_src)
+
+    def test_qrcode_refresh_stays_quiet_when_the_image_is_unchanged(self):
+        src = "data:image/png;base64," + base64.b64encode(b"same").decode()
+        page, _ = self.qrcode_page(FakeLocator("qrcode", count=1, src=src))
+        received = []
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            info = {"image_path": str(Path(tmp_dir) / "qr.png"), "image_data_url": src}
+            refreshed = asyncio.run(xhs_main._refresh_xhs_qrcode(page, info, received.append))
+        self.assertIs(refreshed, info)
+        self.assertEqual(received, [])
 
     def test_login_poll_keeps_waiting_when_navigation_destroys_context(self):
         page, _ = self.qrcode_page(FakeLocator("qrcode"))
@@ -340,6 +373,340 @@ class XiaohongshuUploaderTests(unittest.TestCase):
 
         self.assertEqual(app.title, "显式标题")
         self.assertEqual(app.desc, "图文正文")
+
+    def make_video(self, draft_only=True, account_file="account.json"):
+        return xhs_main.XiaoHongShuVideo(
+            title="草稿标题",
+            file_path="demo.mp4",
+            tags=["话题1"],
+            publish_date=0,
+            account_file=account_file,
+            desc="草稿正文",
+            draft_only=draft_only,
+        )
+
+    def test_save_as_draft_marks_success_when_platform_confirms(self):
+        app = self.make_video()
+        page = DraftPage(body="保存成功\n草稿箱 | 视频笔记(1)")
+
+        asyncio.run(app.save_as_draft(page))
+
+        self.assertTrue(app.draft_saved)
+        self.assertEqual(page.clicks, ["暂存离开"])
+
+    def test_save_as_draft_fails_loudly_when_nothing_is_saved(self):
+        app = self.make_video()
+        app.draft_save_timeout = 0
+        page = DraftPage(body="草稿箱 | 视频笔记(0)")
+        with self.assertRaisesRegex(RuntimeError, "暂存离开"):
+            asyncio.run(app.save_as_draft(page))
+        self.assertFalse(app.draft_saved)
+
+    def test_draft_mode_skips_publishing_and_keeps_editor_open(self):
+        app = self.make_video()
+        calls = []
+
+        class FakeContext:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def new_page(self):
+                return "page"
+
+        async def prepare(page):
+            calls.append(("prepare", page))
+
+        async def save(page):
+            calls.append(("save", page))
+            app.draft_saved = True
+
+        with patch.object(app, "validate_upload_args", new=AsyncMock()), patch.object(
+            app, "prepare_content", new=prepare
+        ), patch.object(app, "save_as_draft", new=save), patch.object(
+            xhs_main, "open_xhs_profile", lambda *a, **k: FakeContext()
+        ), patch.object(
+            xhs_main, "launch_editor_keeper", return_value=4321
+        ) as keeper, patch.object(
+            app, "publish_now", new=AsyncMock()
+        ) as publish:
+            asyncio.run(app.upload(None))
+
+        self.assertEqual([name for name, _ in calls], ["prepare", "save"])
+        publish.assert_not_awaited()
+        keeper.assert_called_once()
+        self.assertEqual(keeper.call_args.args[1], "video")
+        self.assertEqual(app.draft_editor_pid, 4321)
+
+    def test_publish_mode_still_uses_cookie_context(self):
+        app = self.make_video(draft_only=False)
+
+        class Context:
+            async def new_page(self):
+                return None
+
+            async def storage_state(self, path):
+                return None
+
+            async def close(self):
+                return None
+
+        class Browser:
+            async def new_context(self, **kwargs):
+                return Context()
+
+            async def close(self):
+                return None
+
+        with patch.object(app, "validate_upload_args", new=AsyncMock()), patch.object(
+            xhs_main, "launch_browser_direct", new=AsyncMock(return_value=Browser())
+        ) as launch, patch.object(
+            app, "upload_video_content", new=AsyncMock()
+        ), patch.object(
+            xhs_main, "set_init_script", new=AsyncMock(side_effect=lambda c: c)
+        ), patch.object(
+            xhs_main, "launch_editor_keeper"
+        ) as keeper:
+            asyncio.run(app.upload(SimpleNamespace(chromium=None)))
+
+        launch.assert_awaited_once()
+        keeper.assert_not_called()
+        self.assertEqual(app.draft_editor_pid, 0)
+
+
+class DraftPage:
+    """只实现暂存流程用到的页面能力。"""
+
+    def __init__(self, body, draft_count=0):
+        self.body_text = body
+        self.counter = draft_count
+        self.clicks = []
+
+    def locator(self, selector):
+        if selector == "body":
+            return self._Body(self)
+        if selector == ".draft-title":
+            return self._DraftTitle(self)
+        return self._Empty()
+
+    def get_by_text(self, text, exact=False):
+        assert text == "暂存离开" and exact
+        page = self
+
+        class Entry:
+            first = None
+
+            async def wait_for(self, **kwargs):
+                return None
+
+            async def click(self):
+                page.clicks.append(text)
+
+        entry = Entry()
+        entry.first = entry
+        return entry
+
+    class _Empty:
+        @property
+        def first(self):
+            return self
+
+        async def count(self):
+            return 0
+
+    class _Body:
+        def __init__(self, page):
+            self.page = page
+
+        @property
+        def first(self):
+            return self
+
+        async def inner_text(self, timeout=None):
+            return self.page.body_text
+
+    class _DraftTitle:
+        def __init__(self, page):
+            self.page = page
+
+        @property
+        def first(self):
+            return self
+
+        async def count(self):
+            return 1
+
+        async def inner_text(self, timeout=None):
+            return f"草稿箱({self.page.counter})"
+
+
+class CoverEditorTests(unittest.TestCase):
+    """新版封面区：悬停缩略图才浮出「编辑封面」，弹窗确认按钮是「完成」。"""
+
+    def _page(self, entry_width=102):
+        calls = {"moves": [], "hovers": [], "clicks": [], "uploads": [], "confirm": 0}
+
+        class _Mouse:
+            async def move(self, x, y, steps=None):
+                calls["moves"].append((x, y, steps))
+
+            async def click(self, x, y):
+                calls["clicks"].append((x, y))
+
+        class _Thumb:
+            @property
+            def first(self):
+                return self
+
+            async def wait_for(self, **kwargs):
+                return None
+
+            async def bounding_box(self):
+                return {"x": 100, "y": 200, "width": 120, "height": 160}
+
+            async def hover(self, timeout=None):
+                calls["hovers"].append("thumb")
+
+            async def scroll_into_view_if_needed(self, timeout=None):
+                return None
+
+            async def hover(self, timeout=None):
+                calls["hovers"].append("thumb")
+
+            async def scroll_into_view_if_needed(self, timeout=None):
+                return None
+
+        class _Entry:
+            @property
+            def first(self):
+                return self
+
+            async def count(self):
+                return 1
+
+            async def evaluate(self, script):
+                return {"x": 110, "y": 320, "w": entry_width, "h": 34}
+
+        class _Legacy:
+            @property
+            def first(self):
+                return self
+
+            def locator(self, selector):
+                return self
+
+            def filter(self, **kwargs):
+                return self
+
+            async def count(self):
+                return 1
+
+            async def click(self, force=False):
+                calls["clicks"].append(("legacy", force))
+
+        class _Button:
+            @property
+            def first(self):
+                return self
+
+            @property
+            def last(self):
+                return self
+
+            def filter(self, **kwargs):
+                return self
+
+            async def wait_for(self, **kwargs):
+                return None
+
+            async def is_enabled(self):
+                return True
+
+            async def click(self):
+                calls["confirm"] += 1
+
+        class _FileInput:
+            @property
+            def first(self):
+                return self
+
+            async def wait_for(self, **kwargs):
+                return None
+
+            async def set_input_files(self, path):
+                calls["uploads"].append(path)
+
+        class _Modal:
+            @property
+            def first(self):
+                return self
+
+            def locator(self, selector):
+                if selector.startswith('input[type="file"]'):
+                    return _FileInput()
+                if selector.startswith("button"):
+                    return _Button()
+                return _FileInput()
+
+            async def wait_for(self, **kwargs):
+                return None
+
+        class _Empty:
+            @property
+            def first(self):
+                return self
+
+            async def count(self):
+                return 0
+
+        class _Page:
+            mouse = _Mouse()
+
+            def get_by_text(self, text, exact=False):
+                return _Empty()
+
+            def locator(self, selector):
+                if "button.mojito-button" in selector:
+                    return _Button()
+                if selector.startswith(".publish-page-content-cover"):
+                    return _Thumb()
+                if selector.startswith(".cover-edit-entry"):
+                    return _Entry()
+                if selector.startswith("div.cover-plugin-title"):
+                    return _Legacy()
+                if selector.startswith("div.d-modal.cover-modal"):
+                    return _Modal()
+                return _Thumb()
+
+            async def wait_for_timeout(self, ms):
+                return None
+
+        return _Page(), calls
+
+    def test_hover_reveals_editor_entry_and_completes_with_done_button(self):
+        page, calls = self._page()
+        app = xhs_main.XiaoHongShuVideo(
+            title="封面", file_path="a.mp4", tags=[], publish_date=0, account_file="c.json"
+        )
+        asyncio.run(app.set_thumbnail(page, "cover.jpg"))
+
+        # 悬停缩略图露出「编辑封面」，再点它的中心
+        self.assertEqual(calls["hovers"], ["thumb"])
+        self.assertEqual(calls["clicks"], [(161.0, 337.0)])
+        self.assertEqual(calls["uploads"], ["cover.jpg"])
+        self.assertEqual(calls["confirm"], 1)
+
+    def test_falls_back_to_legacy_placeholder_when_entry_never_shows(self):
+        page, calls = self._page(entry_width=0)
+        app = xhs_main.XiaoHongShuVideo(
+            title="封面", file_path="a.mp4", tags=[], publish_date=0, account_file="c.json"
+        )
+        asyncio.run(app.set_thumbnail(page, "cover.jpg"))
+
+        self.assertEqual(calls["clicks"], [("legacy", True)])
+        self.assertEqual(calls["uploads"], ["cover.jpg"])
 
 
 if __name__ == "__main__":

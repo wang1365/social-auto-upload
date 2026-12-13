@@ -7,6 +7,8 @@ import asyncio
 import base64
 import inspect
 import os
+import re
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -25,19 +27,42 @@ from utils.login_qrcode import remove_qrcode_file
 from utils.login_qrcode import save_data_url_image
 from utils.log import xiaohongshu_logger
 from utils.publish_receipt import attempted, confirmed, stop_web_resubmission
+from utils.xhs_browser import account_profile_dir, launch_editor_keeper, open_xhs_profile
 
 XHS_LOGIN_URL = "https://creator.xiaohongshu.com/login"
 XHS_PUBLISH_VIDEO_URL = "https://creator.xiaohongshu.com/publish/publish?from=homepage&target=video"
 XHS_PUBLISH_NOTE_URL = "https://creator.xiaohongshu.com/publish/publish?from=homepage&target=image"
 XHS_PUBLISH_SUCCESS_URL_PATTERN = "**/publish/success?**"
 XHS_LOGIN_BOX_SELECTOR = "div[class*='login-box']"
-XHS_LOGIN_SWITCH_SELECTOR = "img.css-wemwzq"
+# 容器类名是小红的构建期哈希，官方改版就会变；按可靠性依次尝试，最后退回登录框内首个图片
+XHS_LOGIN_SWITCH_SELECTORS = (
+    "img.css-wemwzq",
+    "div[class*='login-box'] img[class*='qr']",
+    "div[class*='switch'] img",
+    "div[class*='login-box'] img",
+)
 XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE = "immediate"
 XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED = "scheduled"
 
 
+class XhsRiskControlError(RuntimeError):
+    """小红书风控拦截（例如 300012 网络风险），重试同一浏览器没有意义。"""
+
+
 def _msg(emoji: str, text: str) -> str:
     return f"{emoji} {text}"
+
+
+def _display_available() -> bool:
+    """有桌面会话才能开真实浏览器窗口；纯服务器环境只能退到无头。"""
+    if sys.platform in {"win32", "darwin"}:
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _effective_headless(headless: bool) -> bool:
+    """小红书扫码接口会拦无头浏览器（300012），有桌面时一律用真实窗口。"""
+    return bool(headless) and not _display_available()
 
 
 async def _emit_qrcode_callback(qrcode_callback, payload: dict):
@@ -75,8 +100,20 @@ async def _open_xhs_qrcode_panel(page: Page) -> None:
     if await scan_text.count():
         return
 
-    switch_img = login_box.locator(XHS_LOGIN_SWITCH_SELECTOR).first
-    await switch_img.wait_for(state="visible", timeout=10000)
+    switch_img = None
+    for selector in XHS_LOGIN_SWITCH_SELECTORS:
+        candidate = login_box.locator(selector).first
+        try:
+            if await candidate.count() and await candidate.is_visible():
+                switch_img = candidate
+                break
+        except BrowserError:
+            raise
+        except Exception:
+            continue
+    if switch_img is None:
+        raise RuntimeError("未找到小红书“扫一扫”入口，登录页可能已改版，请先用“打开浏览器登录”完成一次登录")
+
     await switch_img.click()
     await login_box.locator("div:has-text('扫一扫')").first.wait_for(state="visible", timeout=10000)
 
@@ -86,9 +123,9 @@ async def _raise_xhs_login_restriction(page: Page) -> None:
         return
     text = await page.locator("body").inner_text(timeout=5000)
     if "当前网络存在风险" in text or "300012" in text:
-        raise RuntimeError(
-            "小红书提示当前网络存在风险（300012），请切换可靠网络后重试，"
-            "或使用“打开浏览器登录”查看平台提示。"
+        raise XhsRiskControlError(
+            "小红书提示当前网络存在风险（300012），扫码登录被拒绝。常见原因是无头浏览器、"
+            "代理/VPN 或机房 IP；请关闭代理并改用常用家庭网络重试。"
         )
     raise RuntimeError("小红书登录受限，请使用“打开浏览器登录”查看平台提示后重试。")
 
@@ -123,6 +160,17 @@ async def _extract_xhs_qrcode_src(page: Page) -> str:
     return qrcode_src
 
 
+async def _persist_qrcode_image(page: Page, qrcode_src: str, qrcode_path: Path) -> str:
+    if qrcode_src.startswith("data:image/"):
+        save_data_url_image(qrcode_src, qrcode_path)
+        return qrcode_src
+
+    qrcode_img = await _find_xhs_qrcode_locator(page)
+    qrcode_path.parent.mkdir(parents=True, exist_ok=True)
+    await qrcode_img.screenshot(path=str(qrcode_path))
+    return "data:image/png;base64," + base64.b64encode(qrcode_path.read_bytes()).decode()
+
+
 async def _save_xhs_qrcode(
     page: Page,
     account_file: str,
@@ -131,14 +179,7 @@ async def _save_xhs_qrcode(
 ) -> dict:
     qrcode_src = await _extract_xhs_qrcode_src(page)
     qrcode_path = build_login_qrcode_path(account_file, suffix="xhs_login_qrcode")
-
-    if qrcode_src.startswith("data:image/"):
-        save_data_url_image(qrcode_src, qrcode_path)
-    else:
-        qrcode_img = await _find_xhs_qrcode_locator(page)
-        qrcode_path.parent.mkdir(parents=True, exist_ok=True)
-        await qrcode_img.screenshot(path=str(qrcode_path))
-        qrcode_src = "data:image/png;base64," + base64.b64encode(qrcode_path.read_bytes()).decode()
+    qrcode_src = await _persist_qrcode_image(page, qrcode_src, qrcode_path)
 
     if previous_qrcode_path and previous_qrcode_path != qrcode_path:
         if remove_qrcode_file(previous_qrcode_path):
@@ -157,6 +198,27 @@ async def _save_xhs_qrcode(
     }
     await _emit_qrcode_callback(qrcode_callback, qrcode_info)
     return qrcode_info
+
+
+async def _refresh_xhs_qrcode(page: Page, qrcode_info: dict, qrcode_callback=None) -> dict:
+    """平台会自动换发二维码，源图变了就重新推给界面，避免扫到过期码。"""
+    try:
+        qrcode_src = await _extract_xhs_qrcode_src(page)
+    except Exception:
+        return qrcode_info
+    if not qrcode_info or qrcode_src == qrcode_info.get("image_data_url"):
+        return qrcode_info
+
+    qrcode_path = Path(qrcode_info["image_path"])
+    try:
+        data_url = await _persist_qrcode_image(page, qrcode_src, qrcode_path)
+    except Exception:
+        return qrcode_info
+
+    refreshed = {"image_path": str(qrcode_path), "image_data_url": data_url}
+    xiaohongshu_logger.info(_msg("🔄", "二维码已刷新，请用最新的二维码扫码"))
+    await _emit_qrcode_callback(qrcode_callback, refreshed)
+    return refreshed
 
 
 async def _is_xhs_login_completed(page: Page) -> bool:
@@ -243,8 +305,11 @@ async def xiaohongshu_cookie_gen(
     max_checks: int = 100,
     headless: bool = LOCAL_CHROME_HEADLESS,
 ):
+    headless = _effective_headless(headless)
     if headless:
-        xiaohongshu_logger.info(_msg("🖼️", "小红书登录将以无头模式运行，小人会输出终端二维码并保存本地二维码图片"))
+        xiaohongshu_logger.info(_msg("🖼️", "当前环境没有桌面，小红书登录只能以无头模式运行"))
+    else:
+        xiaohongshu_logger.info(_msg("🖥️", "小红书扫码会打开真实浏览器窗口，扫码成功后会自行关闭"))
 
     account_path = Path(account_file)
     account_path.parent.mkdir(parents=True, exist_ok=True)
@@ -263,7 +328,7 @@ async def xiaohongshu_cookie_gen(
             qrcode_path = Path(qrcode_info["image_path"])
             xiaohongshu_logger.info(_msg("🧍", "请扫码，小人正在耐心等待登录完成"))
 
-            for _ in range(max_checks):
+            for index in range(max_checks):
                 if await _is_xhs_login_completed(page):
                     await asyncio.sleep(2)
                     await context.storage_state(path=account_file)
@@ -281,6 +346,10 @@ async def xiaohongshu_cookie_gen(
                         )
                     return result
 
+                # 平台换发二维码时同步给界面，避免用户扫到已过期的旧图
+                if qrcode_info and index and index % 5 == 0:
+                    qrcode_info = await _refresh_xhs_qrcode(page, qrcode_info, qrcode_callback)
+
                 await asyncio.sleep(poll_interval)
 
             result = _build_login_result(
@@ -290,6 +359,11 @@ async def xiaohongshu_cookie_gen(
                 account_file,
                 qrcode_info,
                 page.url,
+            )
+        except XhsRiskControlError as exc:
+            result = _build_login_result(
+                False, "risk_control", str(exc), account_file, qrcode_info,
+                page.url if "page" in locals() else "",
             )
         except Exception as exc:
             result = _build_login_result(False, "failed", str(exc), account_file, current_url=page.url if "page" in locals() else "")
@@ -311,6 +385,7 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
         publish_strategy: str = XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         self.publish_date = publish_date
         self.account_file = str(account_file)
@@ -319,6 +394,19 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
         self.date_format = "%Y年%m月%d日 %H:%M"
         self.local_executable_path = LOCAL_CHROME_PATH
         self.headless = headless
+        # 只暂存草稿：填好文案后存草稿并保留编辑页，由人工修订后手动发布
+        self.draft_only = bool(draft_only)
+        self.draft_saved = False
+        self.draft_editor_pid = 0
+        self.draft_save_timeout = 30
+
+    def publish_headless(self) -> bool:
+        """有封面要设置时必须开真实窗口。
+
+        2026-12 起小红书换成「封面编辑器」弹窗，无头环境下「完成」按钮会一直置灰
+        （实测 40s 仍未启用，同样的图和按钮在有头窗口里几秒就能点），只能开窗口走完这一步。
+        """
+        return self.headless and not getattr(self, "thumbnail_path", "")
 
     async def validate_base_args(self):
         if not os.path.exists(self.account_file):
@@ -336,6 +424,54 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
             self.publish_date = self.validate_publish_date(self.publish_date)
         else:
             self.publish_date = 0
+
+    async def draft_count(self, page: Page) -> int:
+        """草稿箱里的篇数；拿不到时返回 -1。"""
+        title = page.locator(".draft-title").first
+        try:
+            if not await title.count():
+                return -1
+            text = await title.inner_text(timeout=5000)
+        except Exception:
+            return -1
+        match = re.search(r"(\d+)", text or "")
+        return int(match.group(1)) if match else -1
+
+    async def save_as_draft(self, page: Page) -> None:
+        before = await self.draft_count(page)
+        entry = page.get_by_text("暂存离开", exact=True).first
+        await entry.wait_for(state="visible", timeout=30000)
+        xiaohongshu_logger.info(_msg("💾", "小人点一下「暂存离开」，把这条内容存成草稿"))
+        await entry.click()
+
+        deadline = asyncio.get_running_loop().time() + self.draft_save_timeout
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                body = await page.locator("body").inner_text(timeout=5000)
+            except Exception:
+                body = ""
+            after = await self.draft_count(page)
+            if "保存成功" in body or (before >= 0 and after > before):
+                self.draft_saved = True
+                xiaohongshu_logger.success(_msg("🥳", "草稿保存成功，小人马上把编辑页留给你"))
+                return
+            await asyncio.sleep(1)
+        raise RuntimeError("点了「暂存离开」但没看到保存成功，请检查小红书发布页是否改版")
+
+    async def _save_draft_and_keep_editor(self, playwright: Playwright, prepare, target: str) -> None:
+        # 草稿存在浏览器本地，必须用账号专属的持久化资料，否则换窗口就找不到草稿
+        profile = account_profile_dir(self.account_file)
+        async with open_xhs_profile(
+            playwright, self.account_file, headless=self.publish_headless()
+        ) as context:
+            page = await context.new_page()
+            await prepare(page)
+            await self.save_as_draft(page)
+
+        self.draft_editor_pid = launch_editor_keeper(profile, target)
+        xiaohongshu_logger.info(
+            _msg("🖥️", f"草稿编辑窗口已打开（pid={self.draft_editor_pid}），修改完直接点发布即可")
+        )
 
     async def set_schedule_time_xiaohongshu(self, page: Page, publish_date: datetime):
         xiaohongshu_logger.info(_msg("🕒", f"小人准备设置定时发布时间: {publish_date.strftime(self.date_format)}"))
@@ -457,6 +593,7 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
         publish_strategy: str = XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -464,6 +601,7 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            draft_only=draft_only,
         )
         self.title = title
         self.file_path = file_path
@@ -484,36 +622,93 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
         xiaohongshu_logger.warning(_msg("😵", "视频上传摔了一跤，小人马上重新上传"))
         await page.locator('div.progress-div [class^="upload-btn-input"]').set_input_files(self.file_path)
 
+    async def dismiss_guide_popups(self, page: Page) -> None:
+        """关掉发布页的引导气泡（如「PK封面」「我知道了」），否则会盖住封面缩略图。"""
+        for _ in range(3):
+            button = page.get_by_text("我知道了", exact=True)
+            if not await button.count():
+                return
+            try:
+                await button.first.click(timeout=3000)
+            except Exception:
+                return
+            await page.wait_for_timeout(500)
+
+    async def open_cover_editor(self, page: Page) -> None:
+        """打开封面弹窗。
+
+        2026-12 起小红书改成：封面缩略图上悬停才浮出「编辑封面」，点它才开弹窗；
+        直接点缩略图只会把当前帧选为封面，老代码等 `div.d-modal.cover-modal` 就会一直等到超时。
+        """
+        await self.dismiss_guide_popups(page)
+
+        thumb = page.locator(".publish-page-content-cover .cover .default").first
+        entry = page.locator(".cover-edit-entry").first
+        try:
+            await thumb.wait_for(state="visible", timeout=20000)
+            await thumb.scroll_into_view_if_needed(timeout=8000)
+            for _ in range(6):
+                await thumb.hover(timeout=8000)
+                await page.wait_for_timeout(700)
+                if not await entry.count():
+                    continue
+                rect = await entry.evaluate(
+                    "el => { const r = el.getBoundingClientRect();"
+                    " return {x: r.x, y: r.y, w: r.width, h: r.height}; }"
+                )
+                if rect and rect["w"] > 0:
+                    await page.mouse.click(
+                        rect["x"] + rect["w"] / 2, rect["y"] + rect["h"] / 2
+                    )
+                    return
+        except Exception as exc:
+            xiaohongshu_logger.debug(_msg("🧍", f"新版封面入口没走通，试一下旧版: {exc}"))
+
+        # 旧版发布页的兜底：点封面占位图直接弹窗
+        legacy = page.locator("div.cover-plugin-title").filter(has_text="设置封面").locator(
+            "xpath=ancestor::div[contains(@class, 'cover-plugin-preview')]"
+        ).locator("div.cover > div.default:visible")
+        if await legacy.count():
+            await legacy.first.click(force=True)
+
     async def set_thumbnail(self, page: Page, thumbnail_path: str):
         if not thumbnail_path:
             return
 
         xiaohongshu_logger.info(_msg("🖼️", "小人准备设置封面"))
 
-        cover_plugin_title = page.locator("div.cover-plugin-title").filter(has_text="设置封面")
-        cover_upload_dialog = cover_plugin_title.locator(
-            "xpath=ancestor::div[contains(@class, 'cover-plugin-preview')]"
-        ).locator("div.cover > div.default:visible")
-        await cover_upload_dialog.wait_for(state="visible", timeout=30000)
-
-        await cover_upload_dialog.click(force=True)
+        await self.open_cover_editor(page)
 
         modal = page.locator("div.d-modal.cover-modal")
         await modal.wait_for(state="visible", timeout=30000)
 
         file_input = modal.locator('input[type="file"][accept*="image"]').first
-        await file_input.wait_for(state="attached", timeout=10000)
+        await file_input.wait_for(state="attached", timeout=20000)
         await file_input.set_input_files(thumbnail_path)
-        await page.wait_for_timeout(2000)
 
-        confirm_button = modal.locator("button.mojito-button").filter(has_text="确定").first
-        await confirm_button.wait_for(state="visible", timeout=10000)
+        # 新版弹窗是「封面编辑器」：没有底部「确定」，确认按钮是「完成」。
+        # 按钮文字里带首尾空格（<span class="circle-button-content"> 完成 </span>），
+        # has_text 过滤匹配不上；弹窗内部链式 locator + .last 会反复解析失败，
+        # 所以用整条选择器从 page 上取（弹窗里 mojito-button 只有「完成」这一个）。
+        confirm_button = page.locator(
+            "div.d-modal.cover-modal button.mojito-button"
+        ).first
+        await confirm_button.wait_for(state="visible", timeout=60000)
+        for _ in range(60):
+            if await confirm_button.is_enabled():
+                break
+            await asyncio.sleep(1)
+        else:
+            raise RuntimeError(
+                "封面上传后「完成」按钮一直是灰的，封面没设上；小红书新版封面编辑器需要真实窗口，"
+                "请检查是否有显示器会话"
+            )
         await confirm_button.click()
 
         await modal.wait_for(state="hidden", timeout=30000)
         xiaohongshu_logger.success(_msg("🥳", "封面已经设置完成"))
 
-    async def upload_video_content(self, page: Page) -> None:
+    async def prepare_content(self, page: Page) -> None:
         xiaohongshu_logger.info(_msg("🏃", f"小人开始搬运视频: {self.title}.mp4"))
         xiaohongshu_logger.info(_msg("🧭", "小人正在赶往视频发布页"))
         await page.goto(XHS_PUBLISH_VIDEO_URL)
@@ -567,6 +762,11 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
         if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_xiaohongshu(page, self.publish_date)
 
+    async def upload_video_content(self, page: Page) -> None:
+        await self.prepare_content(page)
+        await self.publish_now(page)
+
+    async def publish_now(self, page: Page) -> None:
         while True:
             try:
                 if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED:
@@ -593,7 +793,12 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
         xiaohongshu_logger.info(_msg("🧍", "小人先检查 cookie、视频文件、封面和发布时间"))
         await self.validate_upload_args()
         xiaohongshu_logger.info(_msg("🥳", "上传前检查通过"))
-        browser = await launch_browser_direct(playwright.chromium, headless=self.headless, channel="chrome")
+        if self.draft_only:
+            await self._save_draft_and_keep_editor(playwright, self.prepare_content, "video")
+            return
+        browser = await launch_browser_direct(
+            playwright.chromium, headless=self.publish_headless(), channel="chrome"
+        )
         context = await browser.new_context(
             permissions=["geolocation"],
             storage_state=self.account_file,
@@ -630,6 +835,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
         publish_strategy: str = XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -637,6 +843,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            draft_only=draft_only,
         )
         self.image_paths = image_paths
         self.note = note or ""
@@ -659,7 +866,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
             normalized_image_paths.append(str(self.validate_image_file(image_path)))
         self.image_paths = normalized_image_paths
 
-    async def upload_note_content(self, page: Page) -> None:
+    async def prepare_note_content(self, page: Page) -> None:
         xiaohongshu_logger.info(_msg("🏃", f"小人开始搬运图文，共 {len(self.image_paths)} 张图片"))
         xiaohongshu_logger.info(_msg("🧭", "小人正在赶往图文发布页"))
         await page.goto(XHS_PUBLISH_NOTE_URL)
@@ -689,6 +896,8 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
         if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_xiaohongshu(page, self.publish_date)
 
+    async def upload_note_content(self, page: Page) -> None:
+        await self.prepare_note_content(page)
         while True:
             try:
                 if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED:
@@ -711,7 +920,12 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
         xiaohongshu_logger.info(_msg("🧍", "小人先检查 cookie、图片和发布时间"))
         await self.validate_upload_args()
         xiaohongshu_logger.info(_msg("🥳", "图文上传前检查通过"))
-        browser = await launch_browser_direct(playwright.chromium, headless=self.headless, channel="chrome")
+        if self.draft_only:
+            await self._save_draft_and_keep_editor(playwright, self.prepare_note_content, "image")
+            return
+        browser = await launch_browser_direct(
+            playwright.chromium, headless=self.publish_headless(), channel="chrome"
+        )
         context = await browser.new_context(
             permissions=["geolocation"],
             storage_state=self.account_file,

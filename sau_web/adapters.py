@@ -97,7 +97,7 @@ async def login(platform: int, cookie: Path, callback, headed=False):
             raise RuntimeError(result.get("message") or "登录失败，请重试")
 
 
-def make_uploader(platform, cookie, video, title, description, tags):
+def make_uploader(platform, cookie, video, title, description, tags, draft_only=False):
     module = modules()[platform]
     common = dict(
         title=title,
@@ -112,7 +112,8 @@ def make_uploader(platform, cookie, video, title, description, tags):
     uploader = getattr(module, uploader_type)(
         # Douyin and Kuaishou can require human verification with valid cookies.
         # Keep this page visible so the user can complete it without losing the upload.
-        **common, desc=description, headless=platform not in (3, 4), debug=False
+        **common, desc=description, headless=platform not in (3, 4), debug=False,
+        **({"draft_only": True} if platform == 1 and draft_only else {}),
     )
     if platform == 3:
         uploader.browser_profile_dir = account_profile_dir(cookie)

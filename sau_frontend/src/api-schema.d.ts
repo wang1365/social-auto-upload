@@ -1680,6 +1680,11 @@ export interface components {
       cover_id?: string | null;
       /** Cover Landscape Id */
       cover_landscape_id?: string | null;
+      /**
+       * Draft Only
+       * @default false
+       */
+      draft_only: boolean;
     };
     /** SettingsInput */
     SettingsInput: {

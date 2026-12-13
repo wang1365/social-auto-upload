@@ -254,7 +254,8 @@ class Worker:
             raise ValueError("账号登录已失效，请重新登录")
         p = self.task["payload"]
         uploader = adapters.make_uploader(
-            account["type"], cookie, video, p["title"], p["description"], p["tags"]
+            account["type"], cookie, video, p["title"], p["description"], p["tags"],
+            draft_only=bool(p.get("draft_only")),
         )
         if p.get("cover_id") or p.get("cover_landscape_id"):
             from sau_web.covers import Covers
@@ -297,6 +298,16 @@ class Worker:
                     return
                 raise
             self.record("平台已确认发布，后续清理失败，不重复提交")
+        if getattr(uploader, "draft_saved", False):
+            editor = "，编辑窗口已打开" if getattr(uploader, "draft_editor_pid", 0) else ""
+            self.update(
+                status="succeeded",
+                phase="已暂存草稿" + editor + "，请修订后手动发布",
+                progress=100,
+                error=None,
+                result={"draft": True, "editorOpened": bool(getattr(uploader, "draft_editor_pid", 0))},
+            )
+            return
         if not getattr(uploader, "publish_confirmed", False):
             self.update(
                 status="unknown",

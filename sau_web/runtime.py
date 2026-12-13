@@ -32,6 +32,51 @@ class Runtime:
         self.thread = None
         self.lock_file = None
         self.process_lock = threading.RLock()
+        self.worker_logs = self.home / "runtime" / "worker-logs"
+
+    @staticmethod
+    def _python():
+        """任务子进程必须用装了依赖的解释器。
+
+        服务可能被系统 Python 或 uv 的基础 Python 拉起，那里没有 patchright、
+        loguru 等项目依赖；直接沿用 sys.executable 会让任务一启动就静默退出。
+        """
+        if getattr(sys, "frozen", False):
+            return sys.executable
+        root = Path(__file__).resolve().parents[1]
+        candidates = (
+            [root / ".venv" / "Scripts" / "python.exe", root / ".venv" / "bin" / "python"]
+            if os.name == "nt"
+            else [root / ".venv" / "bin" / "python"]
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                return str(candidate)
+        return sys.executable
+
+    def _log_path(self, task_id: str) -> Path:
+        self.worker_logs.mkdir(parents=True, exist_ok=True)
+        return self.worker_logs / f"{task_id}.log"
+
+    @staticmethod
+    def _child_env():
+        """Windows 的 venv redirector 会留下 __PYVENV_LAUNCHER__。
+
+        这个变量被继承后，子进程再启动同一个 .venv 解释器会直接失败（退出码 5、
+        没有任何输出），任务就成了「执行进程退出或超时」。
+        """
+        return {
+            key: value
+            for key, value in os.environ.items()
+            if key.upper() != "__PYVENV_LAUNCHER__"
+        }
+
+    @staticmethod
+    def _tail(path: Path, limit: int = 2000) -> str:
+        try:
+            return path.read_text(encoding="utf-8", errors="replace")[-limit:].strip()
+        except OSError:
+            return ""
 
     def start(self):
         lock_path = self.home / "runtime" / "web.lock"
@@ -85,6 +130,12 @@ class Runtime:
                 status = "unknown" if task["kind"] == "publish" else "interrupted"
                 if task["kind"] == "publish" and state["result"].get("confirmed"):
                     status = "succeeded"
+                tail = self._tail(self._log_path(task_id))
+                if not tail:
+                    tail = (
+                        f"任务子进程退出码 {process.returncode}，没有任何输出；"
+                        f"解释器：{self._python()}"
+                    )
                 self.store.update(
                     task_id,
                     status=status,
@@ -96,7 +147,10 @@ class Runtime:
                         else "任务执行中断"
                     ),
                     error=None if status == "succeeded" else "执行进程退出或超时",
+                    detail=tail or None,
                 )
+            if state["status"] == "succeeded":
+                self._log_path(task_id).unlink(missing_ok=True)
             del self.processes[task_id]
         from sau_core.services import get_video_processing_settings
 
@@ -124,24 +178,34 @@ class Runtime:
                 continue
             try:
                 flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+                python = self._python()
                 command = (
-                    [sys.executable, "--worker", str(self.home), task["id"]]
+                    [python, "--worker", str(self.home), task["id"]]
                     if getattr(sys, "frozen", False)
                     else [
-                        sys.executable,
+                        python,
                         "-m",
                         "sau_web.worker",
                         str(self.home),
                         task["id"],
                     ]
                 )
-                process = subprocess.Popen(
-                    command,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=flags,
-                    start_new_session=os.name != "nt",
+                log = self._log_path(task["id"]).open(
+                    "w", encoding="utf-8", errors="replace"
                 )
+                try:
+                    process = subprocess.Popen(
+                        command,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        stdin=subprocess.DEVNULL,
+                        creationflags=flags,
+                        start_new_session=os.name != "nt",
+                        cwd=str(Path(__file__).resolve().parents[1]),
+                        env=self._child_env(),
+                    )
+                finally:
+                    log.close()
             except Exception as exc:
                 self.store.update(
                     task["id"], status="failed", phase="无法启动任务", error=str(exc)

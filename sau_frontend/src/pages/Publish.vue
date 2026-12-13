@@ -210,6 +210,15 @@ const accounts = computed(() =>
 const selectedAccounts = computed(() =>
   state.accounts.filter((a) => draft.value.account_ids.includes(a.id)),
 );
+/** 暂存草稿目前只有小红书支持：全部账号都是小红书才允许勾选 */
+const draftOnlyAvailable = computed(
+  () =>
+    selectedAccounts.value.length > 0 &&
+    selectedAccounts.value.every((a) => a.type === 1),
+);
+watch(draftOnlyAvailable, (available) => {
+  if (!available) draft.value.draft_only = false;
+});
 const allAvailableSelected = computed(() => {
   const valid = accounts.value.filter((a) => a.status === 1);
   return (
@@ -419,6 +428,7 @@ function makeItem(m: Material): PublishItem {
     title: titleOf(m),
     description: m.video_description || "",
     tags: [],
+    draft_only: false,
   };
 }
 async function importVideos(files: File[]) {
@@ -756,18 +766,34 @@ async function clearFlow() {
 }
 async function submit() {
   if (!canSubmit.value || busy.value) return;
+  const draftOnly = draft.value.draft_only && draftOnlyAvailable.value;
   if (
     !(await confirm(
-      `即将上传 ${draft.value.items.length} 条视频至 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认成片、封面与文案。`,
-      "确认上传发布",
+      draftOnly
+        ? `即将把 ${draft.value.items.length} 条视频填好文案并暂存到 ${selectedAccounts.value.length} 个小红书账号的草稿箱，随后打开编辑窗口供你修订后手动发布。`
+        : `即将上传 ${draft.value.items.length} 条视频至 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认成片、封面与文案。`,
+      draftOnly ? "确认暂存草稿" : "确认上传发布",
     ))
   )
     return;
   busy.value = true;
   try {
     await act(async () => {
-      const batch = await post<Batch>("/publish-batches", draft.value);
-      ElMessage.success(`已提交 ${batch.tasks.length} 条上传任务`);
+      // 只提交后端认识的字段：草稿里还放着界面状态（如 draft_only），摊平会撞上 extra=forbid
+      const body = {
+        request_key: draft.value.request_key,
+        account_ids: draft.value.account_ids,
+        items: draft.value.items.map((item) => ({
+          ...item,
+          draft_only: draftOnly,
+        })),
+      };
+      const batch = await post<Batch>("/publish-batches", body);
+      ElMessage.success(
+        draftOnly
+          ? `已提交 ${batch.tasks.length} 条暂存任务`
+          : `已提交 ${batch.tasks.length} 条上传任务`,
+      );
       draft.value = emptyDraft();
       flow.value = emptyFlow();
       flowTasks.value = [];
@@ -1734,6 +1760,15 @@ async function assistTitle(action: "translate" | "recommend") {
           >
         </template>
         <template v-else>
+          <el-tooltip
+            v-if="draftOnlyAvailable"
+            placement="top"
+            content="填好标题、正文和封面后只点「暂存离开」，并在新窗口打开这篇草稿等你修订；确认无误后自己点发布"
+          >
+            <el-checkbox v-model="draft.draft_only" :disabled="busy"
+              >只暂存草稿</el-checkbox
+            >
+          </el-tooltip>
           <el-button :disabled="busy || coverBusy" @click="backToProcessing"
             >上一步：预处理</el-button
           >
@@ -1744,7 +1779,11 @@ async function assistTitle(action: "translate" | "recommend") {
             :disabled="!canSubmit"
             :loading="busy"
             @click="submit"
-            >上传发布</el-button
+            >{{
+              draft.draft_only && draftOnlyAvailable
+                ? "暂存草稿"
+                : "上传发布"
+            }}</el-button
           >
         </template>
       </div>

@@ -26,6 +26,10 @@ def main(argv=None):
 
         Worker(raw_args[1], raw_args[2]).run()
         return 0
+    if raw_args and raw_args[0] == "--keep-xhs-editor":
+        from uploader.xiaohongshu_uploader.keep_editor import main as keep_editor
+
+        return keep_editor(raw_args[1:])
     parser = argparse.ArgumentParser(description="拾光分发 2.0 本机 Web 服务")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")

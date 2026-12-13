@@ -4554,6 +4554,11 @@
               }
             ],
             "title": "Cover Landscape Id"
+          },
+          "draft_only": {
+            "type": "boolean",
+            "title": "Draft Only",
+            "default": false
           }
         },
         "additionalProperties": false,

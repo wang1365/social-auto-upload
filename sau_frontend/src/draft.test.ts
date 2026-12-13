@@ -12,6 +12,7 @@ describe("发布草稿", () => {
       title: "视频一",
       description: "介绍",
       tags: ["测试"],
+      draft_only: false,
     };
     const value = restoreDraft(
       JSON.stringify({
@@ -30,6 +31,7 @@ describe("发布草稿", () => {
       title: `视频${id}`,
       description: "原正文",
       tags: ["旧话题"],
+      draft_only: false,
     }));
     const result = fillItems(items, { tags: ["新话题"], description: "" });
     expect(result.map((item) => item.title)).toEqual(["视频1", "视频2"]);
@@ -44,6 +46,7 @@ describe("发布草稿", () => {
       title: `视频${id}`,
       description: "",
       tags: id === 1 ? ["手写话题"] : [],
+      draft_only: false,
     }));
     const first = appendTags(items, ["#游戏", "游戏", " 高光时刻 "]);
     expect(first.count).toBe(2);

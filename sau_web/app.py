@@ -584,6 +584,10 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 error("所选账号包含未登录或失效账号，请先登录")
             if len({item.material_id for item in body.items}) != len(body.items):
                 error("同一批次不能重复选择素材")
+            if any(item.draft_only for item in body.items) and any(
+                row["type"] != 1 for row in chosen_accounts
+            ):
+                error("暂存草稿目前只支持小红书账号，请取消其他平台账号或关闭暂存")
             jobs = []
             for item in body.items:
                 row, path = material_path(item.material_id)

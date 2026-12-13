@@ -332,3 +332,103 @@ def test_real_worker_process_uses_isolated_home_and_finishes_check(client):
         assert task["result"] == {"valid": False}
     finally:
         runtime.stop()
+
+
+def test_draft_only_is_limited_to_xiaohongshu(client):
+    media = material(client)
+    xhs, douyin = account(client, 1), account(client, 3)
+    body = {
+        "request_key": "draft-only-key",
+        "items": [{"material_id": media["id"], "title": "草稿标题", "draft_only": True}],
+        "account_ids": [xhs["id"]],
+    }
+    response = client.post("/api/v2/publish-batches", json=body)
+    assert response.status_code == 202, response.text
+    tasks = response.json()["tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["payload"]["draft_only"] is True
+
+    body["account_ids"] = [xhs["id"], douyin["id"]]
+    body["request_key"] = "draft-only-key-2"
+    mixed = client.post("/api/v2/publish-batches", json=body)
+    assert mixed.status_code == 400
+    assert "小红书" in mixed.json()["message"]
+
+
+def test_draft_task_succeeds_without_publish_confirmation(client):
+    media, user = material(client), account(client, 1)
+    body = {
+        "request_key": "draft-success-key",
+        "items": [{"material_id": media["id"], "title": "草稿标题", "draft_only": True}],
+        "account_ids": [user["id"]],
+    }
+    task = client.post("/api/v2/publish-batches", json=body).json()["tasks"][0]
+
+    class Uploader:
+        draft_saved = True
+        draft_editor_pid = 4242
+
+        async def main(self):
+            return None
+
+    assert client.app_store.claim(task["id"])
+    with patch("sau_web.adapters.check", new=AsyncMock(return_value=True)), patch(
+        "sau_web.adapters.make_uploader", return_value=Uploader()
+    ) as make:
+        Worker(client.runtime_home, task["id"]).run()
+
+    state = client.app_store.get(task["id"])
+    assert state["status"] == "succeeded"
+    assert state["result"] == {"draft": True, "editorOpened": True}
+    assert "暂存" in state["phase"]
+    assert make.call_args.kwargs["draft_only"] is True
+
+
+def test_draft_only_is_limited_to_xiaohongshu(client):
+    media = material(client)
+    xhs, douyin = account(client, 1), account(client, 3)
+    body = {
+        "request_key": "draft-only-key",
+        "items": [{"material_id": media["id"], "title": "草稿标题", "draft_only": True}],
+        "account_ids": [xhs["id"]],
+    }
+    response = client.post("/api/v2/publish-batches", json=body)
+    assert response.status_code == 202, response.text
+    tasks = response.json()["tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["payload"]["draft_only"] is True
+
+    body["account_ids"] = [xhs["id"], douyin["id"]]
+    body["request_key"] = "draft-only-key-2"
+    mixed = client.post("/api/v2/publish-batches", json=body)
+    assert mixed.status_code == 400
+    assert "小红书" in mixed.json()["message"]
+
+
+def test_draft_task_succeeds_without_publish_confirmation(client):
+    media, user = material(client), account(client, 1)
+    body = {
+        "request_key": "draft-success-key",
+        "items": [{"material_id": media["id"], "title": "草稿标题", "draft_only": True}],
+        "account_ids": [user["id"]],
+    }
+    task = client.post("/api/v2/publish-batches", json=body).json()["tasks"][0]
+
+    class Uploader:
+        draft_saved = True
+        draft_editor_pid = 4242
+
+        async def main(self):
+            return None
+
+    assert client.app_store.claim(task["id"])
+    with patch("sau_web.adapters.check", new=AsyncMock(return_value=True)), patch(
+        "sau_web.adapters.make_uploader", return_value=Uploader()
+    ) as make:
+        Worker(client.runtime_home, task["id"]).run()
+
+    state = client.app_store.get(task["id"])
+    assert state["status"] == "succeeded"
+    assert state["result"] == {"draft": True, "editorOpened": True}
+    assert "暂存" in state["phase"]
+    assert make.call_args.kwargs["draft_only"] is True
