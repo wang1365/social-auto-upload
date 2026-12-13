@@ -94,6 +94,8 @@ class PublishItem(Input):
     tags: list[str] = Field(default_factory=list, max_length=20)
     audio_edit: AudioEdit | None = None
     cover_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    # 抖音横封面单独取图：为空时沿用 cover_id，保持旧的单封面行为
+    cover_landscape_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
     @field_validator("tags")
     @classmethod

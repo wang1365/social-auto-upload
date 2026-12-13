@@ -256,16 +256,21 @@ class Worker:
         uploader = adapters.make_uploader(
             account["type"], cookie, video, p["title"], p["description"], p["tags"]
         )
-        if p.get("cover_id"):
+        if p.get("cover_id") or p.get("cover_landscape_id"):
             from sau_web.covers import Covers
             covers = Covers(self.home)
             if account["type"] == 2:
                 raise ValueError("视频号暂不支持自定义封面")
             if account["type"] == 3:
-                uploader.thumbnail_landscape_path = str(covers.resolve(material["id"], video, p["cover_id"], "landscape"))
-                uploader.thumbnail_portrait_path = str(covers.resolve(material["id"], video, p["cover_id"], "portrait"))
+                # 抖音横竖两个封面位各取一张：竖封面用主封面，横封面可用第二张
+                portrait_id = p.get("cover_id") or p["cover_landscape_id"]
+                landscape_id = p.get("cover_landscape_id") or portrait_id
+                uploader.thumbnail_landscape_path = str(covers.resolve(material["id"], video, landscape_id, "landscape"))
+                uploader.thumbnail_portrait_path = str(covers.resolve(material["id"], video, portrait_id, "portrait"))
+                if p.get("cover_landscape_id"):
+                    self.record("抖音使用双封面：竖版与横版取自不同画面")
             else:
-                uploader.thumbnail_path = str(covers.resolve(material["id"], video, p["cover_id"]))
+                uploader.thumbnail_path = str(covers.resolve(material["id"], video, p.get("cover_id") or p["cover_landscape_id"]))
         uploader.on_publish_attempt = lambda: self.update(
             phase="正在提交发布", result={"attempted": True}
         )

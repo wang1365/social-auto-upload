@@ -117,3 +117,77 @@ def test_unsupported_platform_and_post_cover_processing_are_rejected(client, cov
     body["items"][0]["audio_edit"] = {"audio_id": 1}
     response = client.post("/api/v2/publish-batches", json=body)
     assert response.status_code == 400 and "先完成配乐" in response.json()["message"]
+
+
+class RecordingUploader:
+    """记录抖音双封面两个槽位最终解析出的文件路径。"""
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    async def main(self):
+        self.payload["landscape"] = self.thumbnail_landscape_path
+        self.payload["portrait"] = self.thumbnail_portrait_path
+        self.payload["single"] = getattr(self, "thumbnail_path", None)
+        raise RuntimeError("模拟提交前失败")
+
+
+def publish_douyin(client, row, item, key):
+    body = {"request_key": key, "account_ids": [account(client, 3)["id"]], "items": [item]}
+    batch = client.post("/api/v2/publish-batches", json=body)
+    assert batch.status_code == 202, batch.text
+    task = batch.json()["tasks"][0]
+    assert client.app_store.claim(task["id"])
+    seen = {}
+    with patch("sau_web.adapters.check", new=AsyncMock(return_value=True)), \
+            patch("sau_web.adapters.make_uploader", return_value=RecordingUploader(seen)):
+        Worker(client.runtime_home, task["id"]).run()
+    assert client.app_store.get(task["id"])["status"] == "failed"
+    return seen, task["id"]
+
+
+def test_douyin_dual_covers_use_two_different_frames(client, cover_video):
+    row, _ = cover_video
+    portrait = select_cover(client, row, .2)
+    landscape = select_cover(client, row, 1.5)
+    seen, task_id = publish_douyin(client, row, {"material_id": row["id"], "title": "测试",
+        "cover_id": portrait["id"], "cover_landscape_id": landscape["id"]}, "dual-cover-test")
+    assert portrait["id"] in seen["portrait"] and Path(seen["portrait"]).is_file()
+    assert landscape["id"] in seen["landscape"] and Path(seen["landscape"]).is_file()
+    assert seen["portrait"] != seen["landscape"]
+    # 重试沿用同一对封面，不因之后重新选帧而改变
+    select_cover(client, row, 1.0)
+    retried = client.post(f"/api/v2/tasks/{task_id}/retry")
+    assert retried.status_code == 202, retried.text
+    payload = client.app_store.get(retried.json()["id"])["payload"]
+    assert payload["cover_id"] == portrait["id"]
+    assert payload["cover_landscape_id"] == landscape["id"]
+
+
+def test_douyin_second_cover_falls_back_to_primary(client, cover_video):
+    row, _ = cover_video
+    cover = select_cover(client, row, .6)
+    seen, _ = publish_douyin(client, row, {"material_id": row["id"], "title": "测试",
+        "cover_landscape_id": cover["id"]}, "dual-cover-fallback")
+    assert cover["id"] in seen["portrait"] and cover["id"] in seen["landscape"]
+
+
+def test_wechat_channels_rejects_landscape_cover_only(client, cover_video):
+    row, _ = cover_video
+    cover = select_cover(client, row, .4)
+    body = {"request_key": "wechat-landscape-cover", "account_ids": [account(client, 2)["id"]],
+        "items": [{"material_id": row["id"], "title": "测试", "cover_landscape_id": cover["id"]}]}
+    response = client.post("/api/v2/publish-batches", json=body)
+    assert response.status_code == 400 and "视频号" in response.json()["message"]
+    assert not client.app_store.list(kind="publish")
+
+
+@pytest.mark.parametrize("field", ["cover_id", "cover_landscape_id"])
+def test_landscape_cover_must_belong_to_material(client, cover_video, field):
+    row, _ = cover_video
+    cover = select_cover(client, row, .4)
+    other = material(client, f"cover-scope-{field}.mp4")
+    body = {"request_key": f"landscape-scope-{field}", "account_ids": [account(client, 3)["id"]],
+        "items": [{"material_id": other["id"], "title": "测试", field: cover["id"]}]}
+    assert client.post("/api/v2/publish-batches", json=body).status_code == 400
+

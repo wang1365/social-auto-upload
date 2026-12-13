@@ -1678,6 +1678,8 @@ export interface components {
       audio_edit?: components["schemas"]["AudioEdit"] | null;
       /** Cover Id */
       cover_id?: string | null;
+      /** Cover Landscape Id */
+      cover_landscape_id?: string | null;
     };
     /** SettingsInput */
     SettingsInput: {

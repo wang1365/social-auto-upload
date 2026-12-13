@@ -230,6 +230,10 @@ const publishTasks = computed(() =>
 const expected = computed(
   () => videoCount.value * selectedAccounts.value.length,
 );
+/** 竖版或横版任一封面都算自定义封面（视频号两个都不支持） */
+const hasCustomCover = computed(() =>
+  draft.value.items.some((i) => i.cover_id || i.cover_landscape_id),
+);
 const canSubmit = computed(
   () =>
     flow.value.step === 3 &&
@@ -239,7 +243,7 @@ const canSubmit = computed(
     !importing.value &&
     expected.value > 0 &&
     draft.value.items.every((i) => i.title.trim()) &&
-    !(includesTencent.value && draft.value.items.some((i) => i.cover_id)) &&
+    !(includesTencent.value && hasCustomCover.value) &&
     !titleBusy.value &&
     selectedAccounts.value.every((a) => a.status === 1),
 );
@@ -278,7 +282,7 @@ const blockedReason = computed(() => {
     if (!selectedAccounts.value.every((a) => a.status === 1))
       return "移除登录失效的账号";
     if (draft.value.items.some((i) => !i.title.trim())) return "补全每条视频的标题";
-    if (includesTencent.value && draft.value.items.some((i) => i.cover_id))
+    if (includesTencent.value && hasCustomCover.value)
       return "视频号不支持自定义封面";
     if (coverBusy.value) return "封面处理中";
     return "";
@@ -523,6 +527,7 @@ function enterProcessing() {
     ...item,
     tags: [...item.tags],
     cover_id: null,
+    cover_landscape_id: null,
     audio_edit: null,
   }));
   flow.value.jobs = [];
@@ -638,6 +643,7 @@ async function pollFlow() {
               ...item,
               material_id: id,
               cover_id: null,
+              cover_landscape_id: null,
               audio_edit: null,
             },
           };
@@ -666,6 +672,7 @@ async function processVideos() {
       draft.value.items = flow.value.inputs.map((item) => ({
         ...item,
         cover_id: null,
+        cover_landscape_id: null,
         audio_edit: null,
       }));
       materials.value = await Promise.all(
@@ -725,6 +732,7 @@ async function backToProcessing() {
     draft.value.items = flow.value.inputs.map((item) => ({
       ...item,
       cover_id: null,
+      cover_landscape_id: null,
     }));
     current.value = materials.value[0]?.id || null;
     flow.value.step = 2;
@@ -1402,12 +1410,13 @@ async function assistTitle(action: "translate" | "recommend") {
             v-if="!oneStep && currentMaterial && currentUploadItem"
             :key="currentMaterial.id"
             v-model="currentUploadItem.cover_id"
+            v-model:landscape="currentUploadItem.cover_landscape_id"
             :material-id="currentMaterial.id"
-            :show-crops="selectedAccounts.some((a) => a.type === 3)"
+            :douyin="selectedAccounts.some((a) => a.type === 3)"
             @busy="coverBusy = $event"
           />
           <p
-            v-if="includesTencent && draft.items.some((i) => i.cover_id)"
+            v-if="includesTencent && hasCustomCover"
             class="danger-text small"
           >
             视频号暂不支持自定义封面。请使用平台默认封面，或取消视频号账号。

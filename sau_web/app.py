@@ -587,12 +587,14 @@ def create_app(home: Path | None = None, *, start_workers=True):
             jobs = []
             for item in body.items:
                 row, path = material_path(item.material_id)
-                if item.cover_id:
+                if item.cover_id or item.cover_landscape_id:
                     if item.audio_edit:
                         error("请先完成配乐处理，再从最终视频选择封面")
                     if any(selected["type"] == 2 for selected in chosen_accounts):
                         error("视频号暂不支持自定义封面，请清除封面或取消该账号")
-                    Covers(home).resolve(item.material_id, path, item.cover_id)
+                for cover_id in (item.cover_id, item.cover_landscape_id):
+                    if cover_id:
+                        Covers(home).resolve(item.material_id, path, cover_id)
                 AudioLibrary(home, store).validate_edit(item.audio_edit.model_dump() if item.audio_edit else None)
                 item_jobs = []
                 for selected in chosen_accounts:

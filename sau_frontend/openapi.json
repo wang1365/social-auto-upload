@@ -4542,6 +4542,18 @@
               }
             ],
             "title": "Cover Id"
+          },
+          "cover_landscape_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Landscape Id"
           }
         },
         "additionalProperties": false,
