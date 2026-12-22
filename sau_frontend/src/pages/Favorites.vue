@@ -150,7 +150,12 @@ function edit(row?: Favorite) {
   editing.value = true;
 }
 async function save() {
-  if (saving.value || fetching.value || !form.value.url.trim()) return;
+  if (saving.value || !form.value.url.trim()) return;
+  // Saving is independent from title enrichment: a slow metadata/translation
+  // request must not block a user who wants to bookmark the link immediately.
+  titleRevision++;
+  clearTimeout(titleTimer);
+  fetching.value = false;
   saving.value = true;
   try {
     await act(async () => {
@@ -766,7 +771,7 @@ function rowCommand(command: string, row: Favorite) {
           maxlength="2000"
       /></el-form-item>
       <p v-if="fetching" class="muted small" role="status">
-        正在自动读取标题并翻译，可继续选择标签和填写备注…
+        正在自动读取标题并翻译，可直接保存，也可以继续填写标题、标签和备注…
       </p>
       <p v-if="form.title_warning" class="title-warning small" role="status">
         {{ form.title_warning
@@ -843,7 +848,7 @@ function rowCommand(command: string, row: Favorite) {
       ><el-button
         type="primary"
         :loading="saving"
-        :disabled="!form.url.trim() || fetching"
+        :disabled="!form.url.trim()"
         @click="save"
         >保存收藏</el-button
       ></template

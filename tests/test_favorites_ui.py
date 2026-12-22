@@ -126,6 +126,34 @@ def test_slow_title_request_does_not_overwrite_user_edits_or_another_link(client
             browser.close()
 
 
+def test_favorite_can_save_while_title_translation_is_pending(client):
+    started, release = threading.Event(), threading.Event()
+
+    def metadata(url):
+        started.set()
+        release.wait(10)
+        return {'original_title': 'Remote title', 'translated_title': '远程标题', 'title_warning': ''}
+
+    with patch('sau_web.favorites.fetch_favorite_title', side_effect=metadata), local_server(client.app) as url, sync_playwright() as p:
+        browser = p.chromium.launch(channel='chrome', headless=True)
+        try:
+            page = browser.new_page()
+            page.goto(url + '/favorites')
+            page.get_by_role('button', name='收藏视频', exact=True).click()
+            dialog = page.get_by_role('dialog', name='收藏视频', exact=True)
+            dialog.get_by_role('textbox', name='收藏视频链接').fill('https://youtu.be/dQw4w9WgXcQ')
+            assert started.wait(5)
+            dialog.get_by_role('textbox', name='收藏标题').fill('先收藏的标题')
+            save = dialog.get_by_role('button', name='保存收藏', exact=True)
+            expect(save).to_be_enabled()
+            with page.expect_response(lambda r: r.url.endswith('/api/v2/favorites') and r.request.method == 'POST') as saved:
+                save.click()
+            assert saved.value.json()['title'] == '先收藏的标题'
+        finally:
+            release.set()
+            browser.close()
+
+
 def test_collect_preview_download_history_and_publish_prefill(client, cover_video):
     account(client)
     media = material(client)
