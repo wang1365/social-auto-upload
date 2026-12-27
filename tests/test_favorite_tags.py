@@ -52,6 +52,30 @@ def test_tags_are_case_insensitive_and_missing_tags_rollback_favorite_creation(c
     assert client.get('/api/v2/favorite-tags').json()[0]['count'] == 0
 
 
+def test_tag_counts_follow_publication_filter(client):
+    tagged = tag(client, '按发布状态')
+    first = client.post('/api/v2/favorites', json={
+        'url': URL,
+        'title': '未发布视频',
+        'tag_ids': [tagged['id']],
+    }).json()
+    second = client.post('/api/v2/favorites', json={
+        'url': 'https://youtu.be/abcdefghijk',
+        'title': '已发布视频',
+        'tag_ids': [tagged['id']],
+    }).json()
+    client.put(f"/api/v2/favorites/{second['id']}/publication", json={'published': True})
+
+    def count(publication):
+        rows = client.get(f'/api/v2/favorite-tags?publication={publication}').json()
+        return next(row['count'] for row in rows if row['id'] == tagged['id'])
+
+    assert count('all') == 2
+    assert count('unpublished') == 1
+    assert count('published') == 1
+    assert client.get(f"/api/v2/favorites?tag_id={tagged['id']}&publication=unpublished").json()['items'][0]['id'] == first['id']
+
+
 @pytest.mark.parametrize('source,url', [('youtube', URL), ('telegram', 'https://t.me/example_channel/16003')])
 def test_automatic_fetch_translate_and_store_both_titles(client, source, url):
     extractor = 'extract_video_metadata' if source == 'youtube' else 'extract_telegram_metadata'

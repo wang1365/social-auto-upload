@@ -17,8 +17,39 @@ export const state = reactive({
   materialTotal: 0,
   loaded: false,
 });
+let taskSnapshotReady = false;
+const observedTaskStatuses = new Map<string, string>();
 export const drawerTask = ref<string | null>(null);
 export const previewMaterial = ref<Material | null>(null);
+export const youtubeCookieRecoveryTask = ref<Task | null>(null);
+type YouTubeCookieRecoveryHandler = (
+  failedTask: Task,
+  retriedTaskId: string,
+) => boolean | Promise<boolean>;
+let youtubeCookieRecoveryHandler: YouTubeCookieRecoveryHandler | null = null;
+
+/**
+ * Pages with an inline workflow can take ownership of a recovered download.
+ * Returning true prevents the global task drawer from opening.
+ */
+export function registerYouTubeCookieRecoveryHandler(
+  handler: YouTubeCookieRecoveryHandler,
+) {
+  youtubeCookieRecoveryHandler = handler;
+  return () => {
+    if (youtubeCookieRecoveryHandler === handler)
+      youtubeCookieRecoveryHandler = null;
+  };
+}
+
+export async function continueYouTubeCookieRecoveryInPage(
+  failedTask: Task,
+  retriedTaskId: string,
+) {
+  return youtubeCookieRecoveryHandler
+    ? await youtubeCookieRecoveryHandler(failedTask, retriedTaskId)
+    : false;
+}
 export const platformNames: Record<number, string> = {
   1: "小红书",
   2: "视频号",
@@ -31,6 +62,8 @@ export const platformLetters: Record<number, string> = {
   3: "抖",
   4: "快",
 };
+/** 支持「只暂存草稿」的平台，与后端 sau_web/adapters.py 的 PLATFORMS[draft] 保持一致 */
+export const draftPlatforms = new Set([1, 3, 4]);
 export const statusLabels: Record<string, string> = {
   queued: "等待执行",
   running: "进行中",
@@ -146,6 +179,56 @@ export async function refresh() {
     materialTotal: materials.total,
     loaded: true,
   });
+  // The first snapshot may contain old failures from a previous session. Only
+  // offer recovery for a bot-check transition observed after the app is running.
+  if (taskSnapshotReady) maybeOfferYouTubeCookieRecovery(tasks);
+  observedTaskStatuses.clear();
+  for (const task of tasks) observedTaskStatuses.set(task.id, task.status);
+  taskSnapshotReady = true;
+}
+
+const offeredYouTubeCookieRecovery = new Set<string>();
+
+/**
+ * A browser helper can only read cookies from a real click. When YouTube
+ * returns a bot check, show a recovery dialog in the current page.
+ */
+function maybeOfferYouTubeCookieRecovery(tasks: Task[]) {
+  if (typeof window === "undefined") return;
+  const activeRetryParents = new Set(
+    tasks
+      .filter(
+        (task) =>
+          task.parent_id &&
+          (task.status === "queued" || task.status === "running"),
+      )
+      .map((task) => task.parent_id as string),
+  );
+  const failed = tasks.find((task) => {
+    if (task.kind !== "download" || task.status !== "failed") return false;
+    if (task.payload.source === "telegram") return false;
+    const previousStatus = observedTaskStatuses.get(task.id);
+    if (previousStatus !== "queued" && previousStatus !== "running") return false;
+    if (task.result.retry_status || activeRetryParents.has(task.id)) return false;
+    const recoveryKey =
+      typeof task.payload.url === "string" && task.payload.url.trim()
+        ? task.payload.url.trim()
+        : task.id;
+    if (offeredYouTubeCookieRecovery.has(recoveryKey)) return false;
+    const result = task.result as {
+      failure?: { code?: string };
+      errorCode?: string;
+    };
+    const code = result.failure?.code || result.errorCode;
+    return code === "youtube_bot_check" || code === "youtube_login_required";
+  });
+  if (!failed) return;
+  const recoveryKey =
+    typeof failed.payload.url === "string" && failed.payload.url.trim()
+      ? failed.payload.url.trim()
+      : failed.id;
+  offeredYouTubeCookieRecovery.add(recoveryKey);
+  youtubeCookieRecoveryTask.value = failed;
 }
 
 export async function retry(task: Task) {

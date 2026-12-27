@@ -26,6 +26,8 @@ import {
 import {
   act,
   confirm,
+  registerYouTubeCookieRecoveryHandler,
+  draftPlatforms,
   drawerTask,
   platformNames,
   previewMaterial,
@@ -45,11 +47,21 @@ import CoverPicker from "../components/CoverPicker.vue";
 import { withPublishedWarning } from "../published-warning";
 import { emptyFlow, restoreFlow } from "../publish-flow";
 import PlatformLogo from "../components/PlatformLogo.vue";
+import {
+  openNewPublishWorkspace,
+  readPublishWorkspace,
+  removePublishWorkspace,
+  writePublishWorkspace,
+} from "../publish-workspace";
 
-const draft = ref(restoreDraft(localStorage.getItem("sau-publish-draft-v2")));
-const flow = ref(restoreFlow(localStorage.getItem("sau-publish-flow-v1")));
+const draft = ref(
+  restoreDraft(readPublishWorkspace("draft", "sau-publish-draft-v2")),
+);
+const flow = ref(
+  restoreFlow(readPublishWorkspace("flow", "sau-publish-flow-v1")),
+);
 const publishMode = ref(
-  localStorage.getItem("sau-publish-mode") === "automatic"
+  readPublishWorkspace("mode", "sau-publish-mode") === "automatic"
     ? "automatic"
     : "staged",
 );
@@ -63,7 +75,7 @@ const oneStep = computed(
 const singlePanel = computed(
   () => !oneStep.value && (flow.value.step === 1 || flow.value.step === 2),
 );
-watch(publishMode, (value) => localStorage.setItem("sau-publish-mode", value));
+watch(publishMode, (value) => writePublishWorkspace("mode", value));
 const flowTasks = ref<Task[]>([]);
 const flowError = ref("");
 const coverBusy = ref(false);
@@ -71,22 +83,28 @@ const processingOpen = ref(false);
 const waiting = computed(
   () => !!flow.value.download || flow.value.jobs.length > 0,
 );
-watch(
-  flow,
-  (value) => localStorage.setItem("sau-publish-flow-v1", JSON.stringify(value)),
-  { deep: true, flush: "sync" },
+watch(flow, (value) => writePublishWorkspace("flow", JSON.stringify(value)), {
+  deep: true,
+  flush: "sync",
+});
+const savedSource = readPublishWorkspace(
+  "source-mode",
+  "sau-publish-source-mode",
 );
-const savedSource = localStorage.getItem("sau-publish-source-mode");
 const sourceMode = ref<"local" | "youtube" | "telegram">(
   savedSource === "youtube" || savedSource === "telegram"
     ? savedSource
     : "local",
 );
 const youtubeDraft = ref(
-  restoreYouTubeDraft(localStorage.getItem("sau-youtube-publish-draft")),
+  restoreYouTubeDraft(
+    readPublishWorkspace("youtube-draft", "sau-youtube-publish-draft"),
+  ),
 );
 const telegramDraft = ref(
-  restoreYouTubeDraft(localStorage.getItem("sau-telegram-publish-draft")),
+  restoreYouTubeDraft(
+    readPublishWorkspace("telegram-draft", "sau-telegram-publish-draft"),
+  ),
 );
 telegramDraft.value.subtitles = false;
 const linkDraft = computed({
@@ -113,13 +131,61 @@ const recommendationsCollapsed = ref(false);
 const titleWarning = ref("");
 const processingConfig = ref<Record<string, any>>({});
 const savedProcessingConfig = ref<Record<string, any>>({});
+const processingPreview = ref("");
+const processingPaneRatio = ref(
+  Math.min(
+    72,
+    Math.max(
+      28,
+      Number(
+        readPublishWorkspace(
+          "processing-pane-ratio",
+          "sau-processing-pane-ratio-v2",
+        ),
+      ) || 66.6667,
+    ),
+  ),
+);
+const processingWorkspaceStyle = computed(
+  () =>
+    ({
+      "--processing-left": `${processingPaneRatio.value}%`,
+    }) as Record<string, string>,
+);
+let stopProcessingResize: (() => void) | undefined;
+function startProcessingResize(event: PointerEvent) {
+  const workspace = (event.currentTarget as HTMLElement).closest(
+    ".processing-workspace",
+  );
+  if (!workspace) return;
+  event.preventDefault();
+  const move = (moveEvent: PointerEvent) => {
+    const rect = workspace.getBoundingClientRect();
+    const divider = 10;
+    const available = Math.max(1, rect.width - divider);
+    const ratio = ((moveEvent.clientX - rect.left) / available) * 100;
+    processingPaneRatio.value = Math.min(72, Math.max(28, ratio));
+  };
+  const stop = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", stop);
+    document.body.classList.remove("is-resizing-processing");
+    writePublishWorkspace(
+      "processing-pane-ratio",
+      String(Math.round(processingPaneRatio.value)),
+    );
+    stopProcessingResize = undefined;
+  };
+  stopProcessingResize?.();
+  stopProcessingResize = stop;
+  document.body.classList.add("is-resizing-processing");
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", stop, { once: true });
+}
 watch(
   processingConfig,
   (value) => {
-    localStorage.setItem(
-      "sau-youtube-processing-config",
-      JSON.stringify(value),
-    );
+    writePublishWorkspace("processing-config", JSON.stringify(value));
   },
   { deep: true },
 );
@@ -130,10 +196,10 @@ const videoCount = computed(() =>
 );
 let titleGeneration = 0;
 for (const [value, key] of [
-  [youtubeDraft, "sau-youtube-publish-draft"],
-  [telegramDraft, "sau-telegram-publish-draft"],
+  [youtubeDraft, "youtube-draft"],
+  [telegramDraft, "telegram-draft"],
 ] as const) {
-  watch(value, (draft) => localStorage.setItem(key, JSON.stringify(draft)), {
+  watch(value, (draft) => writePublishWorkspace(key, JSON.stringify(draft)), {
     deep: true,
   });
 }
@@ -157,7 +223,7 @@ const picker = ref(false);
 const picked = ref<Material[]>([]);
 const current = ref<number | null>(null);
 watch([sourceMode, current], () => {
-  localStorage.setItem("sau-publish-source-mode", sourceMode.value);
+  writePublishWorkspace("source-mode", sourceMode.value);
   previewFailed.value = false;
 });
 watch(current, () => {
@@ -210,11 +276,20 @@ const accounts = computed(() =>
 const selectedAccounts = computed(() =>
   state.accounts.filter((a) => draft.value.account_ids.includes(a.id)),
 );
-/** 暂存草稿目前只有小红书支持：全部账号都是小红书才允许勾选 */
+/** 暂存草稿支持小红书、抖音、快手：全部所选账号都在支持列表里才允许勾选 */
 const draftOnlyAvailable = computed(
   () =>
     selectedAccounts.value.length > 0 &&
-    selectedAccounts.value.every((a) => a.type === 1),
+    selectedAccounts.value.every((a) => draftPlatforms.has(a.type)),
+);
+const draftTargets = computed(() =>
+  [
+    ...new Set(
+      selectedAccounts.value
+        .filter((a) => draftPlatforms.has(a.type))
+        .map((a) => platformNames[a.type]),
+    ),
+  ].join("、"),
 );
 watch(draftOnlyAvailable, (available) => {
   if (!available) draft.value.draft_only = false;
@@ -290,7 +365,8 @@ const blockedReason = computed(() => {
     if (!selectedAccounts.value.length) return "先选择至少 1 个账号";
     if (!selectedAccounts.value.every((a) => a.status === 1))
       return "移除登录失效的账号";
-    if (draft.value.items.some((i) => !i.title.trim())) return "补全每条视频的标题";
+    if (draft.value.items.some((i) => !i.title.trim()))
+      return "补全每条视频的标题";
     if (includesTencent.value && hasCustomCover.value)
       return "视频号不支持自定义封面";
     if (coverBusy.value) return "封面处理中";
@@ -302,7 +378,8 @@ const onlyTencent = computed(
   () =>
     selectedAccounts.value.length > 0 &&
     selectedAccounts.value.every((a) => a.type === 2),
-);const includesTencent = computed(() =>
+);
+const includesTencent = computed(() =>
   selectedAccounts.value.some((a) => a.type === 2),
 );
 const templateOptions = ref<Record<string, string[]>>({});
@@ -321,13 +398,40 @@ watch(
       value.request_key = crypto.randomUUID();
     }
     if (!initializing.value) {
-      localStorage.setItem("sau-publish-draft-v2", JSON.stringify(value));
+      writePublishWorkspace("draft", JSON.stringify(value));
     }
   },
   { deep: true },
 );
-watch(current, () => (previewFailed.value = false));
+watch(current, () => {
+  previewFailed.value = false;
+  processingPreview.value = "";
+});
+watch(
+  () => flow.value.step,
+  () => {
+    processingPreview.value = "";
+  },
+);
+watch(
+  () => flow.value.visual,
+  (enabled) => {
+    if (!enabled) processingPreview.value = "";
+  },
+);
+let flowTimer: ReturnType<typeof setInterval> | undefined;
+let unregisterYouTubeRecovery: (() => void) | undefined;
 onMounted(async () => {
+  unregisterYouTubeRecovery = registerYouTubeCookieRecoveryHandler(
+    async (failedTask, retriedTaskId) => {
+      if (flow.value.download?.id !== failedTask.id) return false;
+      flow.value.download.id = retriedTaskId;
+      flowTasks.value = [];
+      flowError.value = "";
+      await pollFlow();
+      return true;
+    },
+  );
   await act(async () => {
     if (!state.loaded) await refresh();
     draft.value.account_ids = draft.value.account_ids.filter((id) =>
@@ -370,11 +474,22 @@ onMounted(async () => {
     savedProcessingConfig.value = { ...settings.videoProcessing };
     try {
       const saved = JSON.parse(
-        localStorage.getItem("sau-youtube-processing-config") || "null",
+        readPublishWorkspace(
+          "processing-config",
+          "sau-youtube-processing-config",
+        ) || "null",
       );
       processingConfig.value =
         saved && typeof saved === "object" && !Array.isArray(saved)
-          ? { ...settings.videoProcessing, ...saved }
+          ? {
+              ...settings.videoProcessing,
+              ...saved,
+              // Turning subtitles off globally must override an older per-task
+              // cache entry that may still contain subtitleEnabled=true.
+              ...(settings.videoProcessing.subtitleEnabled === false
+                ? { subtitleEnabled: false }
+                : {}),
+            }
           : { ...settings.videoProcessing };
     } catch {
       processingConfig.value = { ...settings.videoProcessing };
@@ -417,9 +532,10 @@ onMounted(async () => {
     void pollFlow();
   }, 1500);
 });
-let flowTimer: ReturnType<typeof setInterval> | undefined;
 onUnmounted(() => {
   clearInterval(flowTimer);
+  stopProcessingResize?.();
+  unregisterYouTubeRecovery?.();
 });
 
 function makeItem(m: Material): PublishItem {
@@ -504,7 +620,9 @@ watch(
     if (!added.length || !draft.value.items.length) return;
     const extra = [
       ...new Set(
-        added.flatMap((id) => state.accounts.find((a) => a.id === id)?.tags || []),
+        added.flatMap(
+          (id) => state.accounts.find((a) => a.id === id)?.tags || [],
+        ),
       ),
     ];
     const { count, tags } = appendTags(draft.value.items, extra);
@@ -565,17 +683,17 @@ async function startSource() {
     let key = crypto.randomUUID();
     try {
       const prior = JSON.parse(
-        localStorage.getItem("sau-publish-download-request") || "null",
+        readPublishWorkspace(
+          "download-request",
+          "sau-publish-download-request",
+        ) || "null",
       );
       if (prior?.content === content && typeof prior.key === "string")
         key = prior.key;
     } catch {
       /* Discard a damaged request cache. */
     }
-    localStorage.setItem(
-      "sau-publish-download-request",
-      JSON.stringify({ key, content }),
-    );
+    writePublishWorkspace("download-request", JSON.stringify({ key, content }));
     const endpoint = `/${sourceMode.value}/downloads`;
     const result = await withPublishedWarning("下载", (allow_published) =>
       post<{ id: string }>(endpoint, {
@@ -591,7 +709,7 @@ async function startSource() {
       description: linkDraft.value.description,
       tags: [...linkDraft.value.tags],
     };
-    localStorage.removeItem("sau-publish-download-request");
+    removePublishWorkspace("download-request");
     flowError.value = "";
     ElMessage.success("已开始下载，完成后进入预处理，不会自动上传");
     await refresh();
@@ -603,8 +721,30 @@ async function startSource() {
   await pollFlow();
 }
 let polling = false;
+function latestRetryDescendant(taskId: string, kind: Task["kind"]) {
+  let current = state.tasks.find((task) => task.id === taskId);
+  if (!current) return null;
+  for (let depth = 0; depth < 32; depth++) {
+    const child = state.tasks
+      .filter((task) => task.parent_id === current!.id && task.kind === kind)
+      .sort((a, b) =>
+        String(b.created_at).localeCompare(String(a.created_at)),
+      )[0];
+    if (!child) break;
+    current = child;
+  }
+  return current.id === taskId ? null : current;
+}
 async function pollFlow() {
   if (polling || initializing.value || busy.value) return;
+  if (flow.value.download) {
+    const latest = latestRetryDescendant(flow.value.download.id, "download");
+    if (latest) {
+      flow.value.download.id = latest.id;
+      flowTasks.value = [];
+      flowError.value = "";
+    }
+  }
   const ids = flow.value.download
     ? [flow.value.download.id]
     : flow.value.jobs.map((job) => job.taskId);
@@ -770,7 +910,7 @@ async function submit() {
   if (
     !(await confirm(
       draftOnly
-        ? `即将把 ${draft.value.items.length} 条视频填好文案并暂存到 ${selectedAccounts.value.length} 个小红书账号的草稿箱，随后打开编辑窗口供你修订后手动发布。`
+        ? `即将把 ${draft.value.items.length} 条视频填好文案并暂存到 ${selectedAccounts.value.length} 个账号（${draftTargets.value}）的草稿箱，请检查后到对应平台手动发布。`
         : `即将上传 ${draft.value.items.length} 条视频至 ${selectedAccounts.value.length} 个账号，共 ${expected.value} 条发布任务。请确认成片、封面与文案。`,
       draftOnly ? "确认暂存草稿" : "确认上传发布",
     ))
@@ -799,7 +939,7 @@ async function submit() {
       flowTasks.value = [];
       materials.value = [];
       current.value = null;
-      localStorage.removeItem("sau-publish-draft-v2");
+      removePublishWorkspace("draft");
       activeTab.value = "history";
       await refresh();
     });
@@ -837,17 +977,15 @@ async function submitAutomatic() {
     let key = crypto.randomUUID();
     try {
       const prior = JSON.parse(
-        localStorage.getItem("sau-publish-auto-request") || "null",
+        readPublishWorkspace("auto-request", "sau-publish-auto-request") ||
+          "null",
       );
       if (prior?.content === content && typeof prior.key === "string")
         key = prior.key;
     } catch {
       /* Discard a damaged request cache. */
     }
-    localStorage.setItem(
-      "sau-publish-auto-request",
-      JSON.stringify({ key, content }),
-    );
+    writePublishWorkspace("auto-request", JSON.stringify({ key, content }));
     const endpoint = `/${sourceMode.value}/downloads`;
     const result = await withPublishedWarning("下载", (allow_published) =>
       post<{ id: string }>(endpoint, {
@@ -857,7 +995,7 @@ async function submitAutomatic() {
       }),
     );
     if (!result) return;
-    localStorage.removeItem("sau-publish-auto-request");
+    removePublishWorkspace("auto-request");
     linkDraft.value = restoreYouTubeDraft(null);
     draft.value = emptyDraft();
     flow.value = emptyFlow();
@@ -950,6 +1088,13 @@ async function assistTitle(action: "translate" | "recommend") {
     <span v-if="activeTab === 'compose'" class="draft-hint"
       ><el-icon><Select /></el-icon>草稿自动保存于本机</span
     >
+    <el-button
+      v-if="activeTab === 'compose'"
+      size="small"
+      :icon="Plus"
+      @click="openNewPublishWorkspace"
+      >新建发布标签</el-button
+    >
   </div>
   <div class="page-tabs">
     <button
@@ -973,9 +1118,11 @@ async function assistTitle(action: "translate" | "recommend") {
     v-else
     class="publish-layout workflow-layout"
     :class="{
+      'processing-workspace': flow.step === 2 && !oneStep,
       'automatic-layout': oneStep,
       'fill-viewport': singlePanel && !waiting && !flowError,
     }"
+    :style="flow.step === 2 && !oneStep ? processingWorkspaceStyle : undefined"
   >
     <div class="workflow-heading">
       <el-radio-group
@@ -1193,7 +1340,7 @@ async function assistTitle(action: "translate" | "recommend") {
           </div>
           <div v-if="!oneStep && titleWarning" class="title-warning small">
             {{ titleWarning }}
-            <router-link to="/settings">模型设置</router-link>
+            <router-link to="/settings">前往设置</router-link>
           </div>
           <p v-if="!oneStep" class="muted small">
             下载完成后进入预处理，上传前可以预览并设置封面。
@@ -1308,6 +1455,9 @@ async function assistTitle(action: "translate" | "recommend") {
             v-if="flow.visual && !oneStep"
             v-model="processingConfig"
             :material-id="oneStep ? undefined : currentMaterial?.id"
+            inline-preview
+            @preview="processingPreview = $event"
+            @preview-clear="processingPreview = ''"
           />
           <MusicEditor
             v-if="!oneStep"
@@ -1319,6 +1469,12 @@ async function assistTitle(action: "translate" | "recommend") {
         </div>
         <p v-if="!oneStep" class="muted small">
           处理会生成新视频，原片保留；处理成功后再从成片中选择封面。
+        </p>
+        <p
+          v-if="!oneStep && currentMaterial?.has_subtitle"
+          class="inline-warning small"
+        >
+          当前素材已经带有字幕。关闭自动字幕只会停止新增字幕，无法移除原视频中已经烧录的字幕，请改用未处理的原片。
         </p>
         <div v-if="flow.inputs.length > 1" class="source-options">
           <el-button
@@ -1441,10 +1597,7 @@ async function assistTitle(action: "translate" | "recommend") {
             :douyin="selectedAccounts.some((a) => a.type === 3)"
             @busy="coverBusy = $event"
           />
-          <p
-            v-if="includesTencent && hasCustomCover"
-            class="danger-text small"
-          >
+          <p v-if="includesTencent && hasCustomCover" class="danger-text small">
             视频号暂不支持自定义封面。请使用平台默认封面，或取消视频号账号。
           </p>
           <div class="copy-fields">
@@ -1523,7 +1676,7 @@ async function assistTitle(action: "translate" | "recommend") {
               </div>
               <div v-if="titleWarning" class="title-warning small">
                 {{ titleWarning }}
-                <router-link to="/settings">模型设置</router-link>
+                <router-link to="/settings">前往设置</router-link>
               </div>
               <el-form-item label="发布标题" required
                 ><el-input
@@ -1583,6 +1736,15 @@ async function assistTitle(action: "translate" | "recommend") {
         </div>
       </section>
     </div>
+    <div
+      v-if="flow.step === 2 && !oneStep && !waiting && !flowError"
+      class="processing-resizer"
+      role="separator"
+      aria-label="调整处理设置和视频预览宽度"
+      aria-orientation="vertical"
+      tabindex="0"
+      @pointerdown="startProcessingResize"
+    ></div>
     <aside class="publish-preview">
       <section class="panel preview-panel">
         <div class="section-heading">
@@ -1596,8 +1758,8 @@ async function assistTitle(action: "translate" | "recommend") {
         <div class="preview-stage">
           <video
             v-if="currentMaterial"
-            :key="currentMaterial.id"
-            :src="media(currentMaterial.id)"
+            :key="processingPreview || currentMaterial.id"
+            :src="processingPreview || media(currentMaterial.id)"
             controls
             preload="metadata"
             @error="previewFailed = true"
@@ -1611,6 +1773,9 @@ async function assistTitle(action: "translate" | "recommend") {
             }}</span>
           </div>
         </div>
+        <p v-if="processingPreview" class="processing-preview-status">
+          当前显示预处理后的前 10 秒预览
+        </p>
         <div v-if="previewFailed" class="preview-fallback">
           <span>当前格式暂无法播放</span
           ><el-button
@@ -1763,7 +1928,7 @@ async function assistTitle(action: "translate" | "recommend") {
           <el-tooltip
             v-if="draftOnlyAvailable"
             placement="top"
-            content="填好标题、正文和封面后只点「暂存离开」，并在新窗口打开这篇草稿等你修订；确认无误后自己点发布"
+            content="填好标题、正文和封面后只点「存草稿」，内容留在平台草稿箱，由你检查后自己点发布"
           >
             <el-checkbox v-model="draft.draft_only" :disabled="busy"
               >只暂存草稿</el-checkbox
@@ -1780,9 +1945,7 @@ async function assistTitle(action: "translate" | "recommend") {
             :loading="busy"
             @click="submit"
             >{{
-              draft.draft_only && draftOnlyAvailable
-                ? "暂存草稿"
-                : "上传发布"
+              draft.draft_only && draftOnlyAvailable ? "暂存草稿" : "上传发布"
             }}</el-button
           >
         </template>
@@ -1864,6 +2027,81 @@ async function assistTitle(action: "translate" | "recommend") {
   padding-bottom: 54px;
   gap: 8px;
 }
+/* 预处理步骤使用可调的左右工作区，右侧视频预览保留更大的画面。 */
+.workflow-layout.processing-workspace {
+  grid-template-columns:
+    minmax(320px, var(--processing-left, 66.6667%))
+    10px
+    minmax(360px, 1fr);
+}
+.workflow-layout.processing-workspace > .publish-editor {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+}
+.workflow-layout.processing-workspace > .processing-resizer {
+  grid-column: 2;
+  grid-row: 2;
+}
+.workflow-layout.processing-workspace > .publish-preview {
+  grid-column: 3;
+  grid-row: 2;
+  min-width: 0;
+  align-self: stretch;
+}
+.processing-resizer {
+  width: 10px;
+  min-height: 220px;
+  border-radius: 999px;
+  cursor: col-resize;
+  touch-action: none;
+  transition: background-color 0.15s ease;
+}
+.processing-resizer::after {
+  content: "";
+  display: block;
+  width: 2px;
+  height: 100%;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: var(--line-2);
+}
+.processing-resizer:hover,
+.processing-resizer:focus-visible {
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  outline: none;
+}
+.processing-resizer:hover::after,
+.processing-resizer:focus-visible::after {
+  background: var(--brand);
+}
+.workflow-layout.processing-workspace .publish-preview,
+.workflow-layout.processing-workspace .preview-panel {
+  min-height: 0;
+}
+.workflow-layout.processing-workspace .preview-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.workflow-layout.processing-workspace .preview-stage {
+  flex: 1 1 auto;
+  min-height: 300px;
+  max-height: none;
+  aspect-ratio: auto;
+}
+.workflow-layout.processing-workspace .preview-copy {
+  flex: none;
+}
+.processing-preview-status {
+  margin: 4px 10px 0;
+  color: var(--brand);
+  font-size: var(--fs-1);
+}
+body.is-resizing-processing {
+  cursor: col-resize;
+  user-select: none;
+}
 /* One panel in this step: stretch it to the viewport so no dead band appears. */
 .workflow-layout.fill-viewport {
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -1879,6 +2117,8 @@ async function assistTitle(action: "translate" | "recommend") {
 .workflow-layout.fill-viewport > .publish-editor {
   grid-row: 2;
   align-items: stretch;
+  min-height: 0;
+  overflow: hidden;
   grid-template-rows: minmax(0, 1fr);
 }
 .workflow-layout.fill-viewport > .publish-preview {
@@ -1918,6 +2158,18 @@ async function assistTitle(action: "translate" | "recommend") {
   grid-row: auto;
   overflow: visible;
   flex: none;
+}
+.workflow-layout.fill-viewport .processing-step {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.workflow-layout.fill-viewport .processing-step .processing-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 12px;
 }
 .workflow-layout .material-panel,
 .workflow-layout .processing-step {
@@ -2163,6 +2415,15 @@ async function assistTitle(action: "translate" | "recommend") {
   gap: 8px;
 }
 @media (max-width: 780px) {
+  .workflow-layout.processing-workspace {
+    display: flex;
+  }
+  .processing-workspace .processing-resizer {
+    display: none;
+  }
+  .workflow-layout.processing-workspace .preview-stage {
+    min-height: 220px;
+  }
   .workflow-layout .publish-editor {
     display: flex;
     flex-direction: column;
@@ -2271,6 +2532,33 @@ async function assistTitle(action: "translate" | "recommend") {
 }
 .processing-step :deep(.processing-options) {
   margin-top: 8px;
+}
+
+/* 预处理工作区的右侧视频随面板拉伸，避免只占固定的 200px 高度。 */
+.workflow-layout.processing-workspace {
+  grid-template-columns:
+    minmax(320px, var(--processing-left, 66.6667%))
+    10px
+    minmax(360px, 1fr);
+}
+.workflow-layout.processing-workspace .preview-panel {
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.workflow-layout.processing-workspace > .publish-preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.workflow-layout.processing-workspace .preview-stage,
+.workflow-layout.fill-viewport.processing-workspace .preview-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
 }
 
 .material-panel > .section-heading {

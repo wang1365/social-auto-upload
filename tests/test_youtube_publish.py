@@ -39,6 +39,32 @@ def test_preview_falls_back_to_public_title_without_downloading(client, metadata
     assert client.app_store.list() == []
 
 
+def test_preview_warns_when_public_title_hides_inactive_saved_credentials(client):
+    cookie = services.SYSTEM_COOKIE_DIR / "saved.txt"
+    cookie.parent.mkdir(parents=True, exist_ok=True)
+    cookie.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tstale\n", encoding="utf-8")
+    services.set_system_setting("youtube_cookie_file", cookie.name)
+    with patch.object(services, "extract_video_metadata", side_effect=RuntimeError("sign in to confirm")), \
+         patch.object(services, "extract_youtube_public_title", return_value="Public title"):
+        response = client.post("/api/v2/youtube/title-preview", json={"url": URL, "optimize": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["original"] == "Public title"
+    assert "登录凭据" in response.json()["warning"]
+
+
+def test_preview_warns_when_public_title_hides_inactive_saved_credentials(client):
+    cookie = services.SYSTEM_COOKIE_DIR / "saved.txt"
+    cookie.parent.mkdir(parents=True, exist_ok=True)
+    cookie.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tstale\n", encoding="utf-8")
+    services.set_system_setting("youtube_cookie_file", cookie.name)
+    with patch.object(services, "extract_video_metadata", side_effect=RuntimeError("sign in to confirm")), \
+         patch.object(services, "extract_youtube_public_title", return_value="Public title"):
+        response = client.post("/api/v2/youtube/title-preview", json={"url": URL, "optimize": False})
+    assert response.status_code == 200, response.text
+    assert response.json()["original"] == "Public title"
+    assert "登录凭据" in response.json()["warning"]
+
+
 def test_preview_and_assistance_translate_and_offer_titles_without_exposing_provider_errors(client):
     client.put('/api/v2/settings', json={'llm': {'baseUrl': 'https://model.test/v1', 'model': 'test', 'apiKey': 'secret'}})
     with patch.object(services, 'extract_video_metadata', return_value={'title': 'A day in Tokyo'}), \

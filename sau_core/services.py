@@ -51,6 +51,7 @@ from myUtils.video_processor import (
     probe_video,
     process_video,
 )
+from myUtils.speech_subtitles import burn_subtitles_into_video, subtitle_file_has_content, transcribe_to_srt
 
 
 DATABASE_PATH = Path(BASE_DIR) / "db" / "database.db"
@@ -400,7 +401,7 @@ def get_youtube_cookie_path() -> Path | None:
 def validate_netscape_cookie_text(filename: str, data: bytes) -> None:
     if not filename.lower().endswith(".txt"):
         raise ServiceError("YouTube cookie file must be a .txt file", "invalid_cookie")
-    text = data[:4096].decode("utf-8-sig", errors="ignore")
+    text = data.decode("utf-8-sig", errors="ignore")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         raise ServiceError("Cookie file is empty", "invalid_cookie")
@@ -408,6 +409,39 @@ def validate_netscape_cookie_text(filename: str, data: bytes) -> None:
     has_cookie_row = any(not line.startswith("#") and len(line.split("\t")) >= 6 for line in lines)
     if not has_header and not has_cookie_row:
         raise ServiceError("Cookie file does not look like Netscape cookies.txt format", "invalid_cookie")
+    # Match yt-dlp's signed-in YouTube check: it needs LOGIN_INFO and a SID-family
+    # cookie on youtube.com. Google-only or stale cookies are silently anonymous.
+    now = time.time()
+    has_login_info = False
+    has_youtube_sid = False
+    for raw_line in text.splitlines():
+        http_only = raw_line.startswith("#HttpOnly_")
+        line = raw_line[len("#HttpOnly_"):] if http_only else raw_line
+        if not line.strip() or (line.startswith("#") and not http_only):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 7:
+            continue
+        domain, _, _path, _secure, expiry, name, value = parts
+        host = domain.lstrip(".").lower()
+        if not value or not (host == "youtube.com" or host.endswith(".youtube.com")):
+            continue
+        try:
+            expires = int(float(expiry)) if expiry else 0
+        except ValueError:
+            continue
+        if expires > 0 and expires <= now:
+            continue
+        if name == "LOGIN_INFO":
+            has_login_info = True
+        elif name in {"SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"}:
+            has_youtube_sid = True
+    if not (has_login_info and has_youtube_sid):
+        raise ServiceError(
+            "YouTube 登录凭据不完整或已在浏览器失效（缺少有效的 LOGIN_INFO/SID 会话）；"
+            "请在同一浏览器打开 https://www.youtube.com 确认仍显示已登录后重新导出或同步",
+            "invalid_cookie_session",
+        )
 
 
 def read_subtitle_text(relative_path: str | None) -> str:
@@ -727,6 +761,27 @@ class ProcessingService:
                 from sau_core.logos import LogoLibrary
                 logo_options['logo_path'] = LogoLibrary(VIDEO_DIR.parent).path(task['config']['logoOverlay']['assetId'])
             result = process_video(source_path, output_path, task["config"], progress_callback=on_progress, **logo_options)
+            subtitle_relative = None
+            if task["config"].get("subtitleEnabled") and probe_video(output_path).get("has_audio"):
+                subtitle_path = output_path.with_suffix(".srt")
+                transcribe_to_srt(
+                    output_path,
+                    subtitle_path,
+                    language=task["config"].get("subtitleLanguage", "en"),
+                    model_name=task["config"].get("subtitleModel", "base.en"),
+                    display_mode=task["config"].get("subtitleDisplayMode", "chinese"),
+                    translation_style=task["config"].get("subtitleTranslationStyle", "game"),
+                    progress_callback=on_progress,
+                )
+                if subtitle_file_has_content(subtitle_path):
+                    captioned_path = burn_subtitles_into_video(output_path, subtitle_path, config=task["config"])
+                    output_path.unlink(missing_ok=True)
+                    captioned_path.replace(output_path)
+                    subtitle_relative = subtitle_path.name
+                    on_progress(96, "字幕烧录完成")
+                else:
+                    subtitle_path.unlink(missing_ok=True)
+                    on_progress(96, "未检测到语音，跳过字幕烧录")
             material_id = create_material_record(
                 filename=output_filename,
                 filepath=output_relative,
@@ -735,6 +790,7 @@ class ProcessingService:
                 material_type="processed",
                 parent_file_id=task["source_material_id"],
                 display_tags=["已处理", "视频处理"],
+                subtitle_path=subtitle_relative,
                 processing_profile=result.get("profile"),
                 processing_config=result.get("config"),
             )

@@ -8,6 +8,15 @@ LOGIN_COOKIE_NAMES = {
     "SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO",
     "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID",
 }
+# yt-dlp decides whether a cookie jar is a signed-in YouTube session from
+# LOGIN_INFO plus a SID-family cookie that is actually sent to youtube.com.
+# Google-only or stale youtube.com cookies download nothing.
+YOUTUBE_SID_COOKIE_NAMES = {"SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"}
+
+
+def is_youtube_host(domain):
+    host = (domain or "").lstrip(".").lower()
+    return host == "youtube.com" or host.endswith(".youtube.com")
 
 
 def is_youtube_cookie_domain(domain):
@@ -21,6 +30,9 @@ def is_youtube_cookie_domain(domain):
 def browser_cookies_to_netscape(cookies):
     rows = ["# Netscape HTTP Cookie File", "# Imported from the current browser"]
     has_login = False
+    has_login_info = False
+    has_youtube_sid = False
+    has_any = False
     for cookie in cookies:
         if not is_youtube_cookie_domain(cookie.domain):
             continue
@@ -40,7 +52,18 @@ def browser_cookies_to_netscape(cookies):
             cookie.path, "TRUE" if cookie.secure else "FALSE",
             str(expiry), cookie.name, cookie.value,
         )))
+        has_any = True
         has_login |= cookie.name in LOGIN_COOKIE_NAMES and bool(cookie.value)
+        if cookie.value and is_youtube_host(domain):
+            has_login_info |= cookie.name == "LOGIN_INFO"
+            has_youtube_sid |= cookie.name in YOUTUBE_SID_COOKIE_NAMES
+    if not has_any:
+        raise ValueError("当前浏览器中未找到有效的 YouTube 登录凭据，请先在同一浏览器登录 YouTube 再导入")
+    if not (has_login_info and has_youtube_sid):
+        raise ValueError(
+            "当前浏览器中的 YouTube 登录状态已过期或不完整：请在同一浏览器打开 https://www.youtube.com "
+            "确认右上角显示已登录头像（不是“登录”按钮），刷新后再导入"
+        )
     if not has_login:
         raise ValueError("当前浏览器中未找到有效的 YouTube 登录凭据，请先在同一浏览器登录 YouTube 再导入")
     return ("\n".join(rows) + "\n").encode("utf-8")

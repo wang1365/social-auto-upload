@@ -3,7 +3,9 @@ import re
 import logging
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from yt_dlp import YoutubeDL
@@ -69,6 +71,16 @@ def _classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
         return "subtitle_download_failed", "YouTube 字幕下载失败，任务已停止", detail
     if "429" in lowered or "too many requests" in lowered:
         return "rate_limited", "YouTube 请求被限流（HTTP 429）", detail
+    # Keep the bot-check classification ahead of the generic 403 branch. yt-dlp
+    # may include an HTTP 403 in the same message as the human-verification
+    # prompt, and that case should trigger the browser-cookie recovery flow.
+    if (
+        "not a bot" in lowered
+        or "login_required" in lowered
+        or "人机验证" in lowered
+        or "captcha" in lowered
+    ):
+        return "youtube_bot_check", "YouTube requested human verification for this download", detail
     if "403" in lowered or "forbidden" in lowered:
         return "download_forbidden", "YouTube 拒绝了下载请求（HTTP 403）", detail
     if "certificate verify failed" in lowered or "ssl" in lowered and "certificate" in lowered:
@@ -78,7 +90,8 @@ def _classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
         return "youtube_cookie_invalid", "YouTube cookie file is invalid", detail
     if "cookie" in lowered and ("not found" in lowered or "no such file" in lowered):
         return "youtube_cookie_missing", "YouTube cookie file is missing", detail
-    if "cookie" in lowered and ("expired" in lowered or "sign in" in lowered or "login" in lowered):
+    if ("cookies are no longer valid" in lowered or "have likely been rotated" in lowered
+            or ("cookie" in lowered and "expired" in lowered)):
         return "youtube_cookie_expired", "YouTube cookie may be expired or invalid", detail
     if "proxy" in lowered and ("unknown url type" in lowered or "invalid" in lowered):
         return "proxy_invalid", "Proxy format is invalid", detail
@@ -129,6 +142,7 @@ def classify_ytdlp_error(error: Exception) -> tuple[str, str, str]:
         "youtube_cookie_invalid": "YouTube 登录凭据格式无效",
         "youtube_cookie_missing": "YouTube 登录凭据文件不存在",
         "youtube_cookie_expired": "YouTube 登录凭据可能已过期或失效",
+        "youtube_bot_check": "YouTube 要求人机验证，当前下载出口可能被风控",
         "proxy_invalid": "下载代理地址格式无效",
         "proxy_auth_failed": "下载代理认证失败",
         "proxy_connect_failed": "无法连接下载代理",
@@ -160,6 +174,7 @@ def diagnose_download_error(error: Exception) -> dict:
         "subtitle_rate_limited": ["这是历史字幕限流错误，字幕下载现已禁用。", "重启更新后的程序，再重试任务；重试时仅下载视频，不再请求字幕。"],
         "subtitle_download_failed": ["查看下方原始错误中的语言和状态码。", "字幕下载现已禁用，重启更新后的程序再重试任务。"],
         "rate_limited": ["稍后再试，减少同一出口的并发下载和连续重试。", "检查下载代理是否被多个任务共用。"],
+        "youtube_bot_check": ["在常用浏览器打开 youtube.com 确认仍为登录状态；若刚重新登录，请到设置重新同步 YouTube 登录凭据。", "当前下载代理出口可能被 YouTube 风控，切换代理节点或稍后重试。"],
         "download_forbidden": ["确认视频在浏览器中可访问，并重新导入 YouTube 登录凭据。", "检查下载代理的访问情况后重新提交，获取新的下载地址。"],
         "youtube_login_required": ["在日常浏览器中确认可以访问该视频，再从设置重新导入 YouTube 登录凭据。"],
         "tls_error": ["检查系统时间、代理的 HTTPS 连接与证书配置后重试。"],
@@ -180,6 +195,27 @@ def diagnose_download_error(error: Exception) -> dict:
             "httpStatus": int(http.group(1)) if http else None,
             "subtitleLanguage": language.group(1) if language else None,
             "suggestions": advice, "detail": detail}
+
+
+@contextmanager
+def ytdlp_cookie_copy(cookiefile: str | None):
+    """Give yt-dlp a disposable cookie copy.
+
+    yt-dlp treats its cookiefile as both input and output and writes rotated or
+    server-cleared cookies back on exit. Sharing the imported master file lets a
+    failed or concurrent task erase the saved YouTube login session.
+    """
+    if not cookiefile:
+        yield None
+        return
+    source = Path(cookiefile)
+    if not source.is_file():
+        yield str(source)
+        return
+    with TemporaryDirectory(prefix="sau-ytdlp-cookie-") as directory:
+        temporary = Path(directory) / "cookies.txt"
+        shutil.copyfile(source, temporary)
+        yield str(temporary)
 
 
 def build_ytdlp_options(proxy: str | None = None, cookiefile: str | None = None, **kwargs) -> dict:
@@ -241,15 +277,16 @@ def extract_youtube_public_title(url: str, proxy: str | None = None) -> str:
 
 
 def extract_video_metadata(url: str, proxy: str | None = None, cookiefile: str | None = None) -> dict:
-    options = build_ytdlp_options(
-        proxy,
-        cookiefile=cookiefile,
-        quiet=True,
-        skip_download=True,
-        noplaylist=True,
-    )
-    with YoutubeDL(options) as ydl:
-        info = ydl.extract_info(url, download=False)
+    with ytdlp_cookie_copy(cookiefile) as temporary_cookie:
+        options = build_ytdlp_options(
+            proxy,
+            cookiefile=temporary_cookie,
+            quiet=True,
+            skip_download=True,
+            noplaylist=True,
+        )
+        with YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=False)
     if isinstance(info, dict) and info.get("entries"):
         raise DownloadError("playlist is not supported")
     if not isinstance(info, dict):
@@ -339,32 +376,33 @@ def download_video(
                     ytdlp_logger.warning("Failed to remove partial file: %s", path)
 
     def run_download(format_selector: str):
-        options = build_ytdlp_options(
-            proxy,
-            cookiefile=cookiefile,
-            quiet=True,
-            no_warnings=True,
-            noplaylist=True,
-            merge_output_format="mp4",
-            outtmpl=template,
-            format=format_selector,
-            retries=5,
-            fragment_retries=5,
-            extractor_retries=3,
-            sleep_interval_requests=1,
-            progress_hooks=[progress_hook],
-            # The legacy download_subtitles argument is accepted but disabled.
-            writesubtitles=False,
-            writeautomaticsub=False,
-        )
+        with ytdlp_cookie_copy(cookiefile) as temporary_cookie:
+            options = build_ytdlp_options(
+                proxy,
+                cookiefile=temporary_cookie,
+                quiet=True,
+                no_warnings=True,
+                noplaylist=True,
+                merge_output_format="mp4",
+                outtmpl=template,
+                format=format_selector,
+                retries=5,
+                fragment_retries=5,
+                extractor_retries=3,
+                sleep_interval_requests=1,
+                progress_hooks=[progress_hook],
+                # The legacy download_subtitles argument is accepted but disabled.
+                writesubtitles=False,
+                writeautomaticsub=False,
+            )
 
-        ytdlp_logger.info("开始下载视频: %s", url)
-        ytdlp_logger.info("yt-dlp 配置参数: %s", options)
-        ytdlp_logger.info("输出目录: %s", output_dir)
-        ytdlp_logger.info("文件名模板: %s", template)
+            ytdlp_logger.info("开始下载视频: %s", url)
+            ytdlp_logger.info("yt-dlp 配置参数: %s", options)
+            ytdlp_logger.info("输出目录: %s", output_dir)
+            ytdlp_logger.info("文件名模板: %s", template)
 
-        with YoutubeDL(options) as ydl:
-            return ydl.extract_info(url, download=True)
+            with YoutubeDL(options) as ydl:
+                return ydl.extract_info(url, download=True)
 
     try:
         result = run_download(format_selector or PRIMARY_FORMAT)

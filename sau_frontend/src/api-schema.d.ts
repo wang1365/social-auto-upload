@@ -1953,7 +1953,9 @@ export type $defs = Record<string, never>;
 export interface operations {
   tags_api_v2_favorite_tags_get: {
     parameters: {
-      query?: never;
+      query?: {
+        publication?: "all" | "unpublished" | "published";
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -1967,6 +1969,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FavoriteTag"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

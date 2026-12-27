@@ -66,6 +66,8 @@ def test_real_extension_imports_current_profile_without_exporting_unrelated_cook
                           if route.request.url.startswith(url + "/") else route.abort())
             context.add_cookies([
                 {"domain": ".youtube.com", "path": "/", "name": "SID", "value": "current-profile-session", "httpOnly": True, "secure": True},
+                {"domain": ".youtube.com", "path": "/", "name": "LOGIN_INFO", "value": "current-profile-login", "httpOnly": True, "secure": True},
+                {"domain": ".youtube.com", "path": "/", "name": "__Secure-3PAPISID", "value": "current-profile-papisid", "httpOnly": True, "secure": True},
                 {"domain": ".google.com", "path": "/", "name": "SID", "value": "google-profile-session", "secure": True},
                 {"domain": ".example.com", "path": "/", "name": "PRIVATE", "value": "never-export-this"},
             ])
@@ -90,7 +92,7 @@ def test_real_extension_imports_current_profile_without_exporting_unrelated_cook
             expect(page.get_by_text("已从当前浏览器导入，后续下载将使用新凭据", exact=True)).to_be_visible(timeout=15000)
             saved = client.runtime_home / "cookiesFile/system/youtube_cookies.txt"
             text = saved.read_text(encoding="utf-8")
-            assert "current-profile-session" in text and "google-profile-session" in text
+            assert "current-profile-session" in text and "current-profile-login" in text and "google-profile-session" in text
             assert "never-export-this" not in text and "example.com" not in text
             assert "#HttpOnly_.youtube.com" in text
             context.clear_cookies()

@@ -34,6 +34,22 @@ class VideoProcessingConfigTests(unittest.TestCase):
         self.assertEqual(config["maxConcurrent"], 8)
         self.assertEqual(config["hardwareMode"], "cpu")
 
+    def test_normalize_video_processing_config_accepts_voice_subtitle_options(self):
+        config = normalize_video_processing_config(
+            {"subtitleEnabled": True, "subtitleLanguage": "en", "subtitleModel": "small.en"}
+        )
+
+        self.assertTrue(config["subtitleEnabled"])
+        self.assertEqual(config["subtitleLanguage"], "en")
+        self.assertEqual(config["subtitleModel"], "small.en")
+
+    def test_voice_subtitles_are_disabled_by_default(self):
+        config = normalize_video_processing_config({})
+
+        self.assertFalse(config["subtitleEnabled"])
+        self.assertEqual(config["subtitleLanguage"], "en")
+        self.assertEqual(config["subtitleModel"], "base.en")
+
     def test_processing_service_saves_normalized_config(self):
         with isolated_runtime() as _base:
             payload = services.ProcessingService().save_settings(
@@ -76,7 +92,7 @@ class VideoProcessorCommandTests(unittest.TestCase):
             output_path = Path(tmp_dir) / "output.mp4"
             input_path.write_bytes(b"video")
 
-            def fake_run(command, capture_output=True, text=True):
+            def fake_run(command, capture_output=True, text=True, **_kwargs):
                 class Result:
                     returncode = 0
                     stderr = ""

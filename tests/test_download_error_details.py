@@ -18,7 +18,10 @@ SUBTITLE_429 = "ERROR: Unable to download video subtitles for 'zh-Hans': HTTP Er
     ("ProxyError: connection refused", "proxy_connect_failed", "连接下载代理", None),
     ("Proxy authentication failed: HTTP Error 407", "proxy_auth_failed", "连接下载代理", 407),
     ("Unable to download webpage: timed out", "network_timeout", "读取视频信息", None),
-    ("Sign in to confirm you're not a bot", "youtube_login_required", "下载视频", None),
+    ("Sign in to confirm you're not a bot", "youtube_bot_check", "下载视频", None),
+    ("ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser or --cookies for the authentication.", "youtube_bot_check", "下载视频", None),
+    ("HTTP Error 403: Forbidden — YouTube 要求人机验证", "youtube_bot_check", "下载视频", 403),
+    ("WARNING: The provided YouTube account cookies are no longer valid. They have likely been rotated in the browser as a security measure.", "youtube_cookie_expired", "下载视频", None),
     ("SSL: CERTIFICATE_VERIFY_FAILED certificate verify failed", "tls_error", "下载视频", None),
     ("Permission denied: output.mp4", "file_write_failed", "下载视频", None),
 ])

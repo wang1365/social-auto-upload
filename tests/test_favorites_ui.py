@@ -55,9 +55,8 @@ def test_tags_and_automatic_title_translation_can_be_managed_in_browser(client):
             expect(manager.get_by_text('游戏剪辑', exact=True)).to_be_visible()
             manager.get_by_role('button', name='完成', exact=True).click()
             expect(row.get_by_text('游戏剪辑', exact=True)).to_be_visible()
-            page.get_by_role('combobox', name='按标签筛选', exact=True).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")][1]').click()
-            page.get_by_role('option', name='游戏剪辑 (1)', exact=True).click()
-            expect(page.get_by_role('option', name='游戏剪辑 (1)', exact=True)).not_to_be_visible()
+            page.get_by_role('tab', name='游戏剪辑 (1)', exact=True).click()
+            expect(page.get_by_role('tab', name='游戏剪辑 (1)', exact=True)).to_have_attribute('aria-selected', 'true')
             expect(row).to_be_visible()
             output = Path(__file__).resolve().parents[1] / '.cache/web-qa'
             output.mkdir(parents=True, exist_ok=True)

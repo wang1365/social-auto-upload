@@ -19,15 +19,12 @@
         origin,
       );
     if (message.type === "SAU_BROWSER_HELPER_PING") {
-      reply({ ok: true, version: 3 });
+      reply({ ok: true, version: 4 });
       return;
     }
     if (message.type !== "SAU_BROWSER_HELPER_IMPORT") return;
-    if (
-      window.location.pathname !== "/settings" ||
-      !navigator.userActivation?.isActive
-    ) {
-      reply({ ok: false, error: "请在设置页面点击导入按钮" });
+    if (!navigator.userActivation?.isActive) {
+      reply({ ok: false, error: "请点击当前弹窗中的导入按钮" });
       return;
     }
     chrome.runtime.sendMessage(

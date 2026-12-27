@@ -4,7 +4,7 @@ export interface Draft {
   items: PublishItem[];
   account_ids: number[];
   request_key: string;
-  /** 只暂存草稿，由人工修订后手动发布（仅小红书） */
+  /** 只暂存草稿，由人工检查后手动发布（小红书/抖音/快手） */
   draft_only: boolean;
 }
 export const emptyDraft = (): Draft => ({

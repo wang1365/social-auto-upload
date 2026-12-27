@@ -113,13 +113,17 @@ watch([query, source, status, tagFilter, publication], () => {
   clearTimeout(debounce);
   debounce = setTimeout(() => act(load), 250);
 });
+watch(publication, () => act(loadTags));
 watch(page, () => act(load));
 onMounted(() => {
   void act(async () => {
     await Promise.all([load(), loadTags()]);
   });
   timer = setInterval(() => {
-    if (!saving.value && !downloading.value) void act(load);
+    if (!saving.value && !downloading.value)
+      void act(async () => {
+        await Promise.all([load(), loadTags()]);
+      });
   }, 15000);
 });
 onUnmounted(() => {
@@ -262,7 +266,9 @@ watch(editing, (open) => {
   }
 });
 async function loadTags() {
-  tags.value = await api<FavoriteTag[]>("/favorite-tags");
+  tags.value = await api<FavoriteTag[]>(
+    `/favorite-tags?publication=${publication.value}`,
+  );
   const ids = new Set(tags.value.map((tag) => tag.id));
   form.value.tag_ids = form.value.tag_ids.filter((id) => ids.has(id));
   if (
@@ -484,7 +490,7 @@ async function markPublished(row: Favorite, published: boolean) {
             ? "手动标记已撤销，平台发布记录已保留"
             : "已撤销手动标记，视频已回到“未发布”列表",
       );
-      await load();
+      await Promise.all([load(), loadTags()]);
     });
   } finally {
     marking.value = 0;
@@ -546,22 +552,6 @@ function rowCommand(command: string, row: Favorite) {
           :label="name"
           :value="key"
       /></el-select>
-      <el-select
-        v-model="tagFilter"
-        aria-label="按标签筛选"
-        placeholder="全部标签"
-        clearable
-        :value-on-clear="''"
-      >
-        <el-option label="全部标签" value="" />
-        <el-option label="未添加标签" :value="0" />
-        <el-option
-          v-for="tag in tags"
-          :key="tag.id"
-          :value="tag.id"
-          :label="`${tag.name} (${tag.count})`"
-        />
-      </el-select>
       <el-select v-model="status" aria-label="收藏状态"
         ><el-option label="全部状态" value="all" /><el-option
           label="尚未下载"
@@ -570,6 +560,34 @@ function rowCommand(command: string, row: Favorite) {
       <el-button :icon="Refresh" :loading="loading" @click="act(load)"
         >刷新</el-button
       >
+    </div>
+    <div class="favorites-tag-tabs" role="tablist" aria-label="收藏标签">
+      <button
+        role="tab"
+        :aria-selected="tagFilter === ''"
+        :class="{ active: tagFilter === '' }"
+        @click="tagFilter = ''"
+      >
+        全部
+      </button>
+      <button
+        role="tab"
+        :aria-selected="tagFilter === 0"
+        :class="{ active: tagFilter === 0 }"
+        @click="tagFilter = 0"
+      >
+        未添加标签
+      </button>
+      <button
+        v-for="tag in tags"
+        :key="tag.id"
+        role="tab"
+        :aria-selected="tagFilter === tag.id"
+        :class="{ active: tagFilter === tag.id }"
+        @click="tagFilter = tag.id"
+      >
+        {{ tag.name }} ({{ tag.count }})
+      </button>
     </div>
     <el-table
       :data="rows"
@@ -712,19 +730,15 @@ function rowCommand(command: string, row: Favorite) {
                       !!downloading
                     "
                     >仅下载素材</el-dropdown-item
-                  ><el-dropdown-item
-                    v-if="row.material_id"
-                    command="material"
+                  ><el-dropdown-item v-if="row.material_id" command="material"
                     >发布已有素材</el-dropdown-item
                   ><el-dropdown-item command="history"
                     >查看记录</el-dropdown-item
-                  ><el-dropdown-item command="edit">编辑标题标签</el-dropdown-item
-                  ><el-dropdown-item
-                    command="mark"
-                    :disabled="!!marking"
-                    >{{
-                      row.published_at ? "撤销手动标记" : "手动标记已发布"
-                    }}</el-dropdown-item
+                  ><el-dropdown-item command="edit"
+                    >编辑标题标签</el-dropdown-item
+                  ><el-dropdown-item command="mark" :disabled="!!marking">{{
+                    row.published_at ? "撤销手动标记" : "手动标记已发布"
+                  }}</el-dropdown-item
                   ><el-dropdown-item command="remove" divided
                     >取消收藏</el-dropdown-item
                   ></el-dropdown-menu
@@ -738,9 +752,8 @@ function rowCommand(command: string, row: Favorite) {
             >
               <el-icon><Delete /></el-icon>
             </button>
-          </div>
-        </template></el-table-column
-      >
+          </div> </template
+      ></el-table-column>
     </el-table>
     <div class="pagination">
       <span class="muted small"
@@ -1048,6 +1061,35 @@ function rowCommand(command: string, row: Favorite) {
 }
 .favorites-filters > .el-select {
   width: 132px;
+}
+.favorites-tag-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0 var(--space-3);
+  border-top: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line-1);
+  background: var(--surface-2);
+  scrollbar-width: thin;
+}
+.favorites-tag-tabs button {
+  flex: none;
+  padding: 10px 12px 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  font-size: var(--fs-1);
+  white-space: nowrap;
+}
+.favorites-tag-tabs button:hover {
+  color: var(--brand);
+}
+.favorites-tag-tabs button.active {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
 }
 .favorites-table {
   flex: 1;

@@ -21,8 +21,13 @@
 .processing-layout > .processing-option-card.is-on {
   border-color: color-mix(in srgb, var(--brand) 28%, var(--line-1));
 }
-/* 展开后的去水印 / Logo 配置需要整行宽度 */
-.processing-layout > .processing-option-card.is-expanded {
+/* 去水印与 Logo 配置保持半宽并排，减少纵向占用。 */
+.processing-layout > .processing-option-card-watermark,
+.processing-layout > .processing-option-card-logo {
+  grid-column: auto;
+}
+/* 字幕配置字段较多，展开为整行后才能保持紧凑并避免被相邻卡片挤成竖向长列。 */
+.processing-layout > .processing-option-card-subtitle.is-on {
   grid-column: 1 / -1;
 }
 .processing-layout .processing-option-head,
@@ -141,6 +146,9 @@
 
 /* 全局项（编码方式 / 扫光 / 预览）：单值配置不该占一张卡片 */
 .processing-globals {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -176,4 +184,10 @@
     width: 100%;
     justify-content: flex-end;
   }
+}
+
+.subtitle-controls {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  align-items: end;
 }

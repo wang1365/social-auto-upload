@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRoute } from "vue-router";
+import { ElMessage } from "element-plus";
 import {
   House,
   Promotion,
@@ -14,8 +15,20 @@ import {
   Setting,
   Monitor,
 } from "@element-plus/icons-vue";
-import { connectLive, state, isActive } from "./state";
-import { connection } from "./api";
+import {
+  BrowserHelperUnavailable,
+  importYouTubeCookiesFromBrowser,
+} from "./browser-cookie-import";
+import { ApiError, connection, post } from "./api";
+import {
+  connectLive,
+  continueYouTubeCookieRecoveryInPage,
+  drawerTask,
+  isActive,
+  refresh,
+  state,
+  youtubeCookieRecoveryTask,
+} from "./state";
 import TaskDrawer from "./components/TaskDrawer.vue";
 import VideoPreview from "./components/VideoPreview.vue";
 
@@ -54,6 +67,47 @@ const activeCount = computed(
   () => state.tasks.filter((t) => isActive(t) && t.kind !== "preview").length,
 );
 let disconnect = () => {};
+const recoveryBusy = ref(false);
+async function recoverYouTubeDownload() {
+  const task = youtubeCookieRecoveryTask.value;
+  if (!task || recoveryBusy.value) return;
+  recoveryBusy.value = true;
+  try {
+    const cookies = await importYouTubeCookiesFromBrowser();
+    await post("/settings/youtube-cookie/browser", { cookies });
+    const retried = await post<{ id: string }>(
+      `/tasks/${encodeURIComponent(task.id)}/retry`,
+    );
+    youtubeCookieRecoveryTask.value = null;
+    const handledInPage = await continueYouTubeCookieRecoveryInPage(
+      task,
+      retried.id,
+    );
+    if (!handledInPage) drawerTask.value = retried.id;
+    await refresh();
+    ElMessage.success(
+      handledInPage
+        ? "认证信息已刷新，当前页面正在继续下载"
+        : "认证信息已刷新，已自动继续下载",
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      youtubeCookieRecoveryTask.value = null;
+      await refresh();
+      ElMessage.info("该任务已有后续重试，已关闭重复恢复提示");
+      return;
+    }
+    if (error instanceof BrowserHelperUnavailable) {
+      ElMessage.error(error.message);
+    } else {
+      ElMessage.error(
+        error instanceof Error ? error.message : "认证刷新失败，请重试",
+      );
+    }
+  } finally {
+    recoveryBusy.value = false;
+  }
+}
 onMounted(() => {
   disconnect = connectLive();
 });
@@ -122,5 +176,42 @@ onUnmounted(() => disconnect());
     </div>
     <TaskDrawer />
     <VideoPreview />
+    <el-dialog
+      :model-value="!!youtubeCookieRecoveryTask"
+      title="YouTube 需要重新验证"
+      width="min(460px, 92vw)"
+      :close-on-click-modal="false"
+      @close="youtubeCookieRecoveryTask = null"
+    >
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="检测到人机验证"
+        description="请从当前浏览器重新加载 YouTube 登录信息。导入成功后会自动继续当前下载。"
+      />
+      <p class="youtube-recovery-copy">
+        浏览器助手只会读取当前浏览器资料中的 YouTube 登录凭据，不会读取其他网站信息。
+      </p>
+      <template #footer>
+        <el-button @click="youtubeCookieRecoveryTask = null">稍后处理</el-button>
+        <el-button
+          type="primary"
+          :loading="recoveryBusy"
+          @click="recoverYouTubeDownload"
+        >
+          重新导入并继续下载
+        </el-button>
+      </template>
+    </el-dialog>
   </el-config-provider>
 </template>
+
+<style scoped>
+.youtube-recovery-copy {
+  margin: 14px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-1);
+  line-height: 1.6;
+}
+</style>

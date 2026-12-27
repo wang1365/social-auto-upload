@@ -9,11 +9,15 @@ import time
 from pathlib import Path
 
 PLATFORMS = {
-    1: {"name": "小红书", "description": True, "tags": True},
-    2: {"name": "视频号", "description": False, "tags": True},
-    3: {"name": "抖音", "description": True, "tags": True},
-    4: {"name": "快手", "description": True, "tags": True},
+    1: {"name": "小红书", "description": True, "tags": True, "draft": True},
+    2: {"name": "视频号", "description": False, "tags": True, "draft": False},
+    3: {"name": "抖音", "description": True, "tags": True, "draft": True},
+    4: {"name": "快手", "description": True, "tags": True, "draft": True},
 }
+# 支持「只暂存草稿」的平台：填好文案后存进草稿箱，由人工检查后手动发布
+DRAFT_PLATFORMS = frozenset(
+    platform for platform, meta in PLATFORMS.items() if meta["draft"]
+)
 
 
 def modules():
@@ -113,7 +117,7 @@ def make_uploader(platform, cookie, video, title, description, tags, draft_only=
         # Douyin and Kuaishou can require human verification with valid cookies.
         # Keep this page visible so the user can complete it without losing the upload.
         **common, desc=description, headless=platform not in (3, 4), debug=False,
-        **({"draft_only": True} if platform == 1 and draft_only else {}),
+        **({"draft_only": True} if draft_only and platform in DRAFT_PLATFORMS else {}),
     )
     if platform == 3:
         uploader.browser_profile_dir = account_profile_dir(cookie)

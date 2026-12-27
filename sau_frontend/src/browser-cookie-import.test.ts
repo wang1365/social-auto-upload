@@ -37,17 +37,23 @@ function helper(version: number) {
 
 it("requires the updated helper before attempting QQ Music cookie collection", async () => {
   const { win } = helper(2);
-  await expect(importQQMusicCookiesFromBrowser()).rejects.toThrow("2.1.0");
+  await expect(importQQMusicCookiesFromBrowser()).rejects.toThrow("2.2.0");
   expect(win.postMessage).toHaveBeenCalledTimes(1);
 });
 
 it("uses the QQ provider with a compatible helper", async () => {
-  const { win, cookies } = helper(3);
+  const { win, cookies } = helper(4);
   await expect(importQQMusicCookiesFromBrowser()).resolves.toEqual(cookies);
   expect(win.postMessage.mock.calls[1][0].provider).toBe("qqmusic");
 });
 
-it("keeps existing YouTube helper compatibility", async () => {
-  const { cookies } = helper(1);
+it("requires the updated helper before YouTube cookie collection", async () => {
+  const { win } = helper(3);
+  await expect(importYouTubeCookiesFromBrowser()).rejects.toThrow("2.2.0");
+  expect(win.postMessage).toHaveBeenCalledTimes(1);
+});
+
+it("uses the updated helper for YouTube cookie collection", async () => {
+  const { cookies } = helper(4);
   await expect(importYouTubeCookiesFromBrowser()).resolves.toEqual(cookies);
 });

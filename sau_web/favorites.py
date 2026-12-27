@@ -246,10 +246,18 @@ def register_favorite_routes(app, home, store, lock):
     library = Favorites(home, store)
 
     @app.get("/api/v2/favorite-tags", response_model=list[schemas.FavoriteTag])
-    def tags():
+    def tags(publication: Literal['all', 'unpublished', 'published'] = 'all'):
         with store.connect() as conn:
-            return [dict(row) for row in conn.execute("""SELECT t.id,t.name,COUNT(l.favorite_id) AS count
-                FROM favorite_tags t LEFT JOIN favorite_tag_links l ON l.tag_id=t.id
+            count_expression = "l.favorite_id"
+            if publication == "unpublished":
+                count_expression = "CASE WHEN h.published_at IS NULL AND h.manual_published_at IS NULL THEN l.favorite_id END"
+            elif publication == "published":
+                count_expression = "CASE WHEN h.published_at IS NOT NULL OR h.manual_published_at IS NOT NULL THEN l.favorite_id END"
+            return [dict(row) for row in conn.execute(f"""SELECT t.id,t.name,COUNT({count_expression}) AS count
+                FROM favorite_tags t
+                LEFT JOIN favorite_tag_links l ON l.tag_id=t.id
+                LEFT JOIN video_favorites v ON v.id=l.favorite_id
+                LEFT JOIN video_link_history h ON h.url=v.url
                 GROUP BY t.id ORDER BY t.name,t.id""")]
 
     @app.post("/api/v2/favorite-tags", response_model=schemas.FavoriteTag, status_code=201)

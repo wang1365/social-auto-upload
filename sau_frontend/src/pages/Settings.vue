@@ -13,6 +13,7 @@ import { act, confirm } from "../state";
 import { processingGroups as groups } from "../processing-options";
 import WatermarkOptions from "../components/WatermarkOptions.vue";
 import LogoOptions from "../components/LogoOptions.vue";
+import TrimOptions from "../components/TrimOptions.vue";
 import "../processing-layout.css";
 interface Settings {
   downloadProxy: string;
@@ -535,17 +536,60 @@ async function clearCookie() {
           >
             <LogoOptions v-model="settings.videoProcessing" />
           </div>
+          <div
+            class="processing-option-card processing-option-card-subtitle"
+            :class="{ 'is-expanded': settings.videoProcessing.subtitleEnabled }"
+          >
+            <div class="setting-switch">
+              <div class="processing-option-label">
+                <strong>语音自动字幕</strong>
+                <span class="processing-option-hint">识别语音并烧录到画面，关闭后收起字幕设置</span>
+              </div>
+              <el-switch v-model="settings.videoProcessing.subtitleEnabled" />
+            </div>
+            <div v-if="settings.videoProcessing.subtitleEnabled" class="subtitle-settings-row">
+              <el-select v-model="settings.videoProcessing.subtitleLanguage" size="small" style="width: 120px">
+                <el-option label="自动识别" value="auto" />
+                <el-option label="英语" value="en" />
+                <el-option label="中文" value="zh" />
+              </el-select>
+              <el-select v-model="settings.videoProcessing.subtitleDisplayMode" size="small" style="width: 130px">
+                <el-option label="中文" value="chinese" />
+                <el-option label="英文" value="english" />
+                <el-option label="中英双文" value="bilingual" />
+              </el-select>
+              <el-select v-model="settings.videoProcessing.subtitleTranslationStyle" size="small" style="width: 130px">
+                <el-option label="游戏口吻" value="game" />
+                <el-option label="直译" value="literal" />
+              </el-select>
+              <el-select v-model="settings.videoProcessing.subtitleModel" size="small" style="width: 160px">
+                <el-option label="快速（tiny.en）" value="tiny.en" />
+                <el-option label="平衡（base.en）" value="base.en" />
+                <el-option label="准确（small.en）" value="small.en" />
+                <el-option label="高准确（medium.en）" value="medium.en" />
+              </el-select>
+              <el-select v-model="settings.videoProcessing.subtitleFontName" size="small" style="width: 145px">
+                <el-option label="Arial" value="Arial" />
+                <el-option label="微软雅黑" value="Microsoft YaHei" />
+                <el-option label="黑体" value="SimHei" />
+                <el-option label="思源黑体" value="Noto Sans CJK SC" />
+              </el-select>
+              <el-input-number v-model="settings.videoProcessing.subtitleFontSize" :min="10" :max="72" size="small" controls-position="right" aria-label="字幕字号" title="字幕字号" />
+              <el-color-picker v-model="settings.videoProcessing.subtitlePrimaryColor" size="small" aria-label="字幕文字颜色" title="字幕文字颜色" />
+              <el-color-picker v-model="settings.videoProcessing.subtitleOutlineColor" size="small" aria-label="字幕描边颜色" title="字幕描边颜色" />
+              <el-input-number v-model="settings.videoProcessing.subtitleOutlineWidth" :min="0" :max="8" size="small" controls-position="right" aria-label="字幕描边宽度" title="字幕描边宽度" />
+              <el-input-number v-model="settings.videoProcessing.subtitleMarginV" :min="0" :max="240" size="small" controls-position="right" aria-label="字幕底部距离" title="字幕底部距离" />
+            </div>
+          </div>
         </div>
         <el-collapse v-model="advanced" class="processing-collapse"
           ><el-collapse-item title="高级处理参数" name="advanced"
             ><div class="processing-layout">
+              <TrimOptions v-model="settings.videoProcessing" />
               <div
                 v-for="group in groups"
                 :key="group.key"
                 class="processing-option-card"
-                :class="{
-                  'processing-option-card-trim': group.key === 'trimEnabled',
-                }"
               >
                 <div class="setting-switch">
                   <div class="processing-option-label" :title="group.hint">
@@ -627,7 +671,7 @@ async function clearCookie() {
     width="min(620px,94vw)"
   >
     <p>
-      助手 2.1 支持 YouTube 和 QQ
+      助手 2.2 支持 YouTube 和 QQ
       音乐。点击对应导入按钮后，读取当前浏览器的登录凭据，无需手动导出文件。
     </p>
     <ol class="helper-steps">
@@ -645,7 +689,7 @@ async function clearCookie() {
       <li>
         开启“开发者模式”，点击“加载已解压的扩展程序”，选择包含 manifest.json
         的文件夹。已安装旧版时，替换原文件夹内容并点击扩展程序的“重新加载”，确认版本为
-        2.1.0。
+        2.2.0。
       </li>
       <li>
         在已登录 YouTube 或 QQ
@@ -668,6 +712,13 @@ async function clearCookie() {
 <style scoped>
 .settings-processing-layout {
   margin: 0 16px;
+}
+.subtitle-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
 }
 .helper-steps {
   margin: 18px 0;

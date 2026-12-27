@@ -346,7 +346,36 @@ class Worker:
             self.update(phase="正在生成预处理预览")
             try:
                 process_video(source, temporary, self.task["payload"]["config"], seed=key, max_duration=10, **self.logo_options())
-                temporary.replace(target)
+                config = self.task["payload"]["config"]
+                subtitle_ready = bool(config.get("subtitleEnabled"))
+                if subtitle_ready:
+                    # Keep mocked/non-media preview workers compatible while making
+                    # real previews use exactly the same subtitle pipeline as the
+                    # final processing job.
+                    try:
+                        subtitle_ready = bool(self.services.probe_video(temporary).get("has_audio"))
+                    except Exception:
+                        subtitle_ready = False
+                if subtitle_ready:
+                    from myUtils.speech_subtitles import burn_subtitles_into_video, subtitle_file_has_content, transcribe_to_srt
+                    subtitle_path = temporary.with_suffix(".srt")
+                    transcribe_to_srt(
+                        temporary,
+                        subtitle_path,
+                        language=config.get("subtitleLanguage", "en"),
+                        model_name=config.get("subtitleModel", "base.en"),
+                        display_mode=config.get("subtitleDisplayMode", "chinese"),
+                        translation_style=config.get("subtitleTranslationStyle", "game"),
+                        progress_callback=lambda percent, phase: self.update(progress=percent, phase=phase),
+                    )
+                    if subtitle_file_has_content(subtitle_path):
+                        captioned = burn_subtitles_into_video(temporary, subtitle_path, config=config)
+                        captioned.replace(target)
+                    else:
+                        temporary.replace(target)
+                    subtitle_path.unlink(missing_ok=True)
+                else:
+                    temporary.replace(target)
             finally:
                 temporary.unlink(missing_ok=True)
             self.update(status="succeeded", phase="预处理预览已生成", progress=100,

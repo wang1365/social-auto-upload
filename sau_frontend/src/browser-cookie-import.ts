@@ -50,8 +50,8 @@ export async function importYouTubeCookiesFromBrowser(): Promise<
   BrowserCookie[]
 > {
   const status = await request("SAU_BROWSER_HELPER_PING", 1500);
-  if (!status.ok || !status.version || status.version < 1)
-    throw new BrowserHelperUnavailable("请更新浏览器助手");
+  if (!status.ok || !status.version || status.version < 4)
+    throw new BrowserHelperUnavailable("请更新浏览器助手至 2.2.0，再重试");
   const result = await request("SAU_BROWSER_HELPER_IMPORT", 10000);
   if (!result.ok || !Array.isArray(result.cookies))
     throw new Error(result.error || "无法读取当前浏览器的 YouTube 登录凭据");
@@ -62,9 +62,9 @@ export async function importQQMusicCookiesFromBrowser(): Promise<
   BrowserCookie[]
 > {
   const status = await request("SAU_BROWSER_HELPER_PING", 1500);
-  if (!status.ok || !status.version || status.version < 3)
+  if (!status.ok || !status.version || status.version < 4)
     throw new BrowserHelperUnavailable(
-      "请更新浏览器助手至 2.1.0，以读取 QQ、微信及新版 QQ 音乐登录态",
+      "请更新浏览器助手至 2.2.0，以读取 QQ、微信及新版 QQ 音乐登录态",
     );
   const result = await request("SAU_BROWSER_HELPER_IMPORT", 10000, "qqmusic");
   if (!result.ok || !Array.isArray(result.cookies))

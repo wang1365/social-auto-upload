@@ -65,6 +65,76 @@ class YoutubeDownloaderTests(unittest.TestCase):
         self.assertEqual(calls[0]["format"], PRIMARY_FORMAT)
         self.assertEqual(FALLBACK_FORMAT, "bv*+ba/best")
 
+    def test_download_uses_disposable_cookie_copy_and_keeps_saved_credentials(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "sample.mp4"
+            video.write_bytes(b"video")
+            master = root / "cookies.txt"
+            master.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tkeep\n", encoding="utf-8")
+            original = master.read_text(encoding="utf-8")
+            seen = {}
+
+            class FakeYoutubeDL:
+                def __init__(self, options):
+                    path = Path(options["cookiefile"])
+                    seen["path"], seen["content"] = path, path.read_text(encoding="utf-8")
+                    path.write_text("overwritten by failed task", encoding="utf-8")
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def extract_info(self, url, download=False):
+                    return {"ext": "mp4", "requested_downloads": [{"filepath": str(video)}]}
+
+            with patch("myUtils.youtube_downloader.YoutubeDL", FakeYoutubeDL):
+                final_path, _ = download_video("https://www.youtube.com/watch?v=test123", root, "sample",
+                                               cookiefile=str(master))
+
+            self.assertEqual(final_path, video)
+            self.assertNotEqual(seen["path"], master)
+            self.assertEqual(seen["content"], original)
+            self.assertEqual(master.read_text(encoding="utf-8"), original)
+            self.assertFalse(seen["path"].exists())
+
+    def test_download_uses_disposable_cookie_copy_and_keeps_saved_credentials(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "sample.mp4"
+            video.write_bytes(b"video")
+            master = root / "cookies.txt"
+            master.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tkeep\n", encoding="utf-8")
+            original = master.read_text(encoding="utf-8")
+            seen = {}
+
+            class FakeYoutubeDL:
+                def __init__(self, options):
+                    path = Path(options["cookiefile"])
+                    seen["path"], seen["content"] = path, path.read_text(encoding="utf-8")
+                    path.write_text("overwritten by failed task", encoding="utf-8")
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def extract_info(self, url, download=False):
+                    return {"ext": "mp4", "requested_downloads": [{"filepath": str(video)}]}
+
+            with patch("myUtils.youtube_downloader.YoutubeDL", FakeYoutubeDL):
+                final_path, _ = download_video("https://www.youtube.com/watch?v=test123", root, "sample",
+                                               cookiefile=str(master))
+
+            self.assertEqual(final_path, video)
+            self.assertNotEqual(seen["path"], master)
+            self.assertEqual(seen["content"], original)
+            self.assertEqual(master.read_text(encoding="utf-8"), original)
+            self.assertFalse(seen["path"].exists())
+
     def test_extract_video_metadata_reports_resolution_from_formats(self):
         class FakeYoutubeDL:
             def __init__(self, _options):

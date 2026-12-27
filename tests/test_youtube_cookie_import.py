@@ -16,6 +16,8 @@ def cookie(name="SID", value="browser-session", domain=".youtube.com", **fields)
 def test_browser_import_saves_only_supported_unexpired_cookies_and_preserves_session(client):
     response = client.post("/api/v2/settings/youtube-cookie/browser", json={"cookies": [
         cookie(),
+        cookie("LOGIN_INFO", "login-session"),
+        cookie("__Secure-3PAPISID", "papisid-value"),
         cookie("PREF", " language with spaces ", httpOnly=False, expires=4102444800),
         cookie(domain=".google.com", value="google-session"),
         cookie("EXPIRED", "old", expires=1),
@@ -25,7 +27,8 @@ def test_browser_import_saves_only_supported_unexpired_cookies_and_preserves_ses
     assert response.json()["youtubeCookieConfigured"]
     saved = client.runtime_home / "cookiesFile/system/youtube_cookies.txt"
     actual = {(c["domain"], c["name"]): c for c in load_browser_cookies(saved)}
-    assert set(actual) == {(".youtube.com", "SID"), (".youtube.com", "PREF"), (".google.com", "SID")}
+    assert set(actual) == {(".youtube.com", "SID"), (".youtube.com", "LOGIN_INFO"),
+                           (".youtube.com", "__Secure-3PAPISID"), (".youtube.com", "PREF"), (".google.com", "SID")}
     assert actual[(".youtube.com", "SID")]["httpOnly"]
     assert "expires" not in actual[(".youtube.com", "SID")]
     assert actual[(".youtube.com", "PREF")]["value"] == " language with spaces "
@@ -35,6 +38,10 @@ def test_browser_import_saves_only_supported_unexpired_cookies_and_preserves_ses
 @pytest.mark.parametrize("cookies", [
     [], [cookie("PREF", "only-preferences")], [cookie(expires=1)],
     [cookie(domain=".example.com")], [cookie(value="secret\nnew-row")],
+    # Google cookies or YouTube cookies without LOGIN_INFO do not form a session yt-dlp can use.
+    [cookie("LOGIN_INFO", "login-session")],
+    [cookie("__Secure-1PSID", domain=".google.com"), cookie("SID")],
+    [cookie("LOGIN_INFO", "login-session", expires=1), cookie()],
 ])
 def test_unusable_import_does_not_overwrite_saved_credentials(client, cookies):
     saved = client.runtime_home / "cookiesFile/system/youtube_cookies.txt"

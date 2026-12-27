@@ -9,7 +9,6 @@ function allowedSender(sender) {
     return (
       url.protocol === "http:" &&
       ["127.0.0.1", "localhost"].includes(url.hostname) &&
-      url.pathname === "/settings" &&
       Number.isInteger(sender.tab?.id)
     );
   } catch {
@@ -22,7 +21,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const qq = message.type === "SAU_READ_QQMUSIC_COOKIES";
   const roots = qq ? ["qq.com"] : ["youtube.com", "google.com"];
   if (!allowedSender(sender)) {
-    sendResponse({ ok: false, error: "请从本机拾光分发的设置页面导入" });
+    sendResponse({ ok: false, error: "请从本机拾光分发页面导入" });
     return;
   }
   (async () => {

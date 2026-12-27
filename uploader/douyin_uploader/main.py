@@ -37,6 +37,12 @@ DOUYIN_UPLOAD_RETRY_DELAY = 2
 DOUYIN_UPLOAD_TIMEOUT_SECONDS = 300
 DOUYIN_PUBLISH_TIMEOUT_SECONDS = 60
 DOUYIN_VERIFICATION_TIMEOUT_SECONDS = 600
+DOUYIN_DRAFT_SAVE_TIMEOUT_SECONDS = 30
+# 抖音各版本把「暂存」写作存草稿/保存草稿，文案也会跟着调整
+DOUYIN_DRAFT_BUTTON = re.compile(r"^(?:存草稿|保存草稿|存为草稿|存入草稿箱|暂存)$")
+DOUYIN_DRAFT_SAVED_HINT = re.compile(
+    r"(?:已保存|保存成功|已存入|已添加)\S{0,8}草稿|草稿\S{0,8}(?:已保存|保存成功)"
+)
 
 
 def _msg(emoji: str, text: str) -> str:
@@ -254,6 +260,7 @@ class DouYinBaseUploader(BaseVideoUploader):
         publish_strategy: str = DOUYIN_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         self.publish_date = publish_date
         self.account_file = account_file
@@ -262,6 +269,10 @@ class DouYinBaseUploader(BaseVideoUploader):
         self.date_format = "%Y年%m月%d日 %H:%M"
         self.local_executable_path = LOCAL_CHROME_PATH
         self.headless = headless
+        # 只暂存草稿：填好文案和封面后点「存草稿」，交给人工检查后再手动发布
+        self.draft_only = bool(draft_only)
+        self.draft_saved = False
+        self.draft_save_timeout = DOUYIN_DRAFT_SAVE_TIMEOUT_SECONDS
 
     async def validate_base_args(self):
         if not os.path.exists(self.account_file):
@@ -271,10 +282,103 @@ class DouYinBaseUploader(BaseVideoUploader):
         if self.publish_strategy not in {DOUYIN_PUBLISH_STRATEGY_IMMEDIATE, DOUYIN_PUBLISH_STRATEGY_SCHEDULED}:
             raise ValueError(f"不支持的发布策略: {self.publish_strategy}")
 
-        if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED:
+        # 只存草稿时不设置定时发布：草稿箱里的时间对平台没有意义，也容易和人工发布冲突
+        if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED and not self.draft_only:
             self.publish_date = self.validate_publish_date(self.publish_date)
         else:
             self.publish_date = 0
+
+    def _draft_button_groups(self, page: Page):
+        """不同版本把草稿入口做成按钮、可点文本或发布旁的下拉项，按可靠度依次尝试。"""
+        return (
+            page.get_by_role("button", name=DOUYIN_DRAFT_BUTTON).filter(visible=True),
+            page.locator(
+                'button:has-text("存草稿"), button:has-text("保存草稿"), '
+                'button:has-text("存入草稿箱")'
+            ).filter(visible=True),
+            page.get_by_text(DOUYIN_DRAFT_BUTTON).filter(visible=True),
+        )
+
+    async def _click_draft_button(self, page: Page) -> bool:
+        for candidates in self._draft_button_groups(page):
+            if await candidates.count():
+                await candidates.first.click(timeout=5000)
+                return True
+        return False
+
+    async def _click_draft_inside_more_menu(self, page: Page) -> bool:
+        """有些版本把「存草稿」收进发布按钮旁的下拉菜单，只认菜单里的草稿项。"""
+        more = page.get_by_role(
+            "button", name=re.compile(r"^(?:更多|更多发布选项|展开)$")
+        ).filter(visible=True)
+        if not await more.count():
+            return False
+        try:
+            await more.first.click(timeout=3000)
+        except (BrowserTimeoutError, BrowserError):
+            return False
+        await page.wait_for_timeout(300)
+        for candidates in (
+            page.get_by_role("menuitem", name=DOUYIN_DRAFT_BUTTON).filter(visible=True),
+            page.get_by_text(DOUYIN_DRAFT_BUTTON).filter(visible=True),
+        ):
+            if await candidates.count():
+                await candidates.first.click(timeout=3000)
+                return True
+        return False
+
+    async def _wait_draft_saved(self, page: Page, timeout: float | None = None) -> None:
+        """只有看到保存提示或跳转离开编辑页才算存好，避免把失败当成功。"""
+        timeout = self.draft_save_timeout if timeout is None else timeout
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            hint = page.get_by_text(DOUYIN_DRAFT_SAVED_HINT).filter(visible=True)
+            if await hint.count():
+                return
+            url = urlsplit(page.url)
+            if url.hostname == "creator.douyin.com" and url.path.startswith(
+                "/creator-micro/content/manage"
+            ):
+                return
+            await asyncio.sleep(min(.5, max(0, deadline - time.monotonic())))
+        raise RuntimeError(
+            f"点击「存草稿」后等待 {timeout:g} 秒仍未收到抖音草稿保存确认，请到抖音创作者中心的草稿箱核实"
+        )
+
+    async def save_draft(self, page: Page) -> None:
+        douyin_logger.info(_msg("💾", "小人把这条内容存进抖音草稿箱，先不发布"))
+        report = getattr(self, "on_upload_progress", None)
+        if report:
+            report("正在保存抖音草稿")
+        clicked = await self._click_draft_button(page)
+        if not clicked:
+            clicked = await self._click_draft_inside_more_menu(page)
+        if not clicked:
+            await self._capture_publish_diagnostic(page)
+            raise RuntimeError(
+                "没找到抖音的「存草稿」入口，草稿尚未保存。请检查发布页是否改版，或先用可见浏览器确认按钮位置"
+            )
+        await self._wait_draft_saved(page)
+        self.draft_saved = True
+        douyin_logger.success(_msg("🥳", "抖音草稿保存成功，去草稿箱就能看到"))
+
+    async def _capture_publish_diagnostic(self, page):
+        target = getattr(self, "publish_diagnostic_path", None)
+        if not target:
+            return
+        try:
+            target = Path(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if getattr(self, "publish_verification_required", False):
+                # Never save screenshots of a user's entered verification code.
+                target.with_suffix(".txt").write_text("抖音要求人工安全验证，未收到发布成功确认。", encoding="utf-8")
+                return
+            await page.screenshot(path=str(target.with_suffix(".png")), full_page=True)
+            target.with_suffix(".txt").write_text(
+                await page.locator("body").inner_text(), encoding="utf-8"
+            )
+        except Exception:
+            douyin_logger.warning("未能保存抖音发布页面诊断")
 
     async def set_schedule_time_douyin(self, page, publish_date):
         label_element = page.locator("[class^='radio']:has-text('定时发布')")
@@ -437,6 +541,7 @@ class DouYinVideo(DouYinBaseUploader):
         publish_strategy: str = DOUYIN_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -444,6 +549,7 @@ class DouYinVideo(DouYinBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            draft_only=draft_only,
         )
         self.title = title
         self.file_path = file_path
@@ -554,24 +660,6 @@ class DouYinVideo(DouYinBaseUploader):
                 except Exception as e:
                     douyin_logger.warning(_msg("😵", f"推荐封面没选成功: {e}"))
         return False
-
-    async def _capture_publish_diagnostic(self, page):
-        target = getattr(self, "publish_diagnostic_path", None)
-        if not target:
-            return
-        try:
-            target = Path(target)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if getattr(self, "publish_verification_required", False):
-                # Never save screenshots of a user's entered verification code.
-                target.with_suffix(".txt").write_text("抖音要求人工安全验证，未收到发布成功确认。", encoding="utf-8")
-                return
-            await page.screenshot(path=str(target.with_suffix(".png")), full_page=True)
-            target.with_suffix(".txt").write_text(
-                await page.locator("body").inner_text(), encoding="utf-8"
-            )
-        except Exception:
-            douyin_logger.warning("未能保存抖音发布页面诊断")
 
     async def _publish_video(
         self, page, timeout=DOUYIN_PUBLISH_TIMEOUT_SECONDS,
@@ -780,7 +868,10 @@ class DouYinVideo(DouYinBaseUploader):
             if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
                 await self.set_schedule_time_douyin(page, self.publish_date)
 
-            await self._publish_video(page)
+            if self.draft_only:
+                await self.save_draft(page)
+            else:
+                await self._publish_video(page)
 
             await save_douyin_storage(context, self.account_file, getattr(self, "browser_profile_dir", None))
             douyin_logger.success(_msg("🥳", "cookie 更新完毕"))
@@ -806,6 +897,7 @@ class DouYinNote(DouYinBaseUploader):
         publish_strategy: str = DOUYIN_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -813,6 +905,7 @@ class DouYinNote(DouYinBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            draft_only=draft_only,
         )
         self.image_paths = image_paths
         self.note = note or ""
@@ -865,6 +958,10 @@ class DouYinNote(DouYinBaseUploader):
 
         if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_douyin(page, self.publish_date)
+
+        if self.draft_only:
+            await self.save_draft(page)
+            return
 
         while True:
             try:

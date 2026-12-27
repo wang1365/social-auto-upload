@@ -10,6 +10,9 @@ from pathlib import Path
 DEFAULT_VIDEO_PROCESSING_CONFIG = {
     "autoProcess": True,
     "trimEnabled": True,
+    "trimMode": "random",
+    "trimHeadSeconds": 0.0,
+    "trimTailSeconds": 0.0,
     "trimHeadMin": 0.3,
     "trimHeadMax": 1.2,
     "trimTailMin": 0.3,
@@ -33,6 +36,18 @@ DEFAULT_VIDEO_PROCESSING_CONFIG = {
     "watermarkRegions": [],
     "logoEnabled": False,
     "logoOverlay": None,
+    # 字幕属于额外的重处理步骤，默认关闭；用户明确开启后才执行语音识别和烧录。
+    "subtitleEnabled": False,
+    "subtitleLanguage": "en",
+    "subtitleModel": "base.en",
+    "subtitleDisplayMode": "chinese",
+    "subtitleTranslationStyle": "game",
+    "subtitleFontName": "Arial",
+    "subtitleFontSize": 18,
+    "subtitlePrimaryColor": "#FFFFFF",
+    "subtitleOutlineColor": "#000000",
+    "subtitleOutlineWidth": 2,
+    "subtitleMarginV": 42,
 }
 
 
@@ -66,6 +81,18 @@ def clamp_int(value, default, minimum, maximum):
     return max(minimum, min(maximum, number))
 
 
+def _trim_seconds(value):
+    if value is None or value == "":
+        return 0.0
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("裁剪秒数必须是非负数") from None
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("裁剪秒数必须是非负数")
+    return round(seconds, 3)
+
+
 def normalize_video_processing_config(payload=None):
     payload = payload or {}
     defaults = DEFAULT_VIDEO_PROCESSING_CONFIG
@@ -77,6 +104,9 @@ def normalize_video_processing_config(payload=None):
     config = {
         "autoProcess": coerce_bool(payload.get("autoProcess"), defaults["autoProcess"]),
         "trimEnabled": coerce_bool(payload.get("trimEnabled", legacy_trim_enabled), defaults["trimEnabled"]),
+        "trimMode": "fixed" if payload.get("trimMode") == "fixed" else "random",
+        "trimHeadSeconds": _trim_seconds(payload.get("trimHeadSeconds")),
+        "trimTailSeconds": _trim_seconds(payload.get("trimTailSeconds")),
         "trimHeadMin": clamp_number(payload.get("trimHeadMin"), defaults["trimHeadMin"], 0, 10),
         "trimHeadMax": clamp_number(payload.get("trimHeadMax"), defaults["trimHeadMax"], 0, 10),
         "trimTailMin": clamp_number(payload.get("trimTailMin"), defaults["trimTailMin"], 0, 10),
@@ -104,7 +134,30 @@ def normalize_video_processing_config(payload=None):
         "watermarkRegions": normalize_watermark_regions(payload.get("watermarkRegions", [])),
         "logoEnabled": coerce_bool(payload.get("logoEnabled"), False),
         "logoOverlay": normalize_logo_overlay(payload.get("logoOverlay")),
+        "subtitleEnabled": coerce_bool(payload.get("subtitleEnabled"), defaults["subtitleEnabled"]),
+        "subtitleLanguage": str(payload.get("subtitleLanguage") or defaults["subtitleLanguage"]).strip().lower(),
+        "subtitleModel": str(payload.get("subtitleModel") or defaults["subtitleModel"]).strip(),
+        "subtitleDisplayMode": str(payload.get("subtitleDisplayMode") or defaults["subtitleDisplayMode"]).strip().lower(),
+        "subtitleTranslationStyle": str(payload.get("subtitleTranslationStyle") or defaults["subtitleTranslationStyle"]).strip().lower(),
+        "subtitleFontName": str(payload.get("subtitleFontName") or defaults["subtitleFontName"]).strip()[:80],
+        "subtitleFontSize": clamp_int(payload.get("subtitleFontSize"), defaults["subtitleFontSize"], 10, 72),
+        "subtitlePrimaryColor": str(payload.get("subtitlePrimaryColor") or defaults["subtitlePrimaryColor"]).strip(),
+        "subtitleOutlineColor": str(payload.get("subtitleOutlineColor") or defaults["subtitleOutlineColor"]).strip(),
+        "subtitleOutlineWidth": clamp_int(payload.get("subtitleOutlineWidth"), defaults["subtitleOutlineWidth"], 0, 8),
+        "subtitleMarginV": clamp_int(payload.get("subtitleMarginV"), defaults["subtitleMarginV"], 0, 240),
     }
+    if config["subtitleLanguage"] not in {"auto", "en", "zh"}:
+        config["subtitleLanguage"] = defaults["subtitleLanguage"]
+    if config["subtitleModel"] not in {"tiny.en", "base.en", "small.en", "medium.en"}:
+        config["subtitleModel"] = defaults["subtitleModel"]
+    if config["subtitleDisplayMode"] not in {"english", "chinese", "bilingual"}:
+        config["subtitleDisplayMode"] = defaults["subtitleDisplayMode"]
+    if config["subtitleTranslationStyle"] not in {"game", "literal"}:
+        config["subtitleTranslationStyle"] = defaults["subtitleTranslationStyle"]
+    color_pattern = re.compile(r"^#[0-9a-fA-F]{6}$")
+    for color_key in ("subtitlePrimaryColor", "subtitleOutlineColor"):
+        if not color_pattern.fullmatch(config[color_key]):
+            config[color_key] = defaults[color_key]
     if config["watermarkEnabled"] and not config["watermarkRegions"]:
         raise ValueError("请先添加需要去除的水印区域")
     if config["logoEnabled"] and not config["logoOverlay"]:
@@ -195,7 +248,13 @@ def probe_video(video_path: Path):
         "json",
         str(video_path),
     ]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if result.returncode != 0:
         stderr = (result.stderr or "").strip()
         raise RuntimeError(f"ffprobe failed: {stderr[:400]}")
@@ -275,6 +334,13 @@ def output_has_video(output_path: Path) -> bool:
     return metadata["width"] > 0 and metadata["height"] > 0
 
 
+def validate_fixed_trim(config, duration):
+    if config["trimEnabled"] and config["trimMode"] == "fixed":
+        remaining = duration - config["trimHeadSeconds"] - config["trimTailSeconds"]
+        if round(remaining, 3) <= 0:
+            raise ValueError(f"片头和片尾删除的总时长必须小于视频时长（{duration:g} 秒）")
+
+
 def process_video(input_path: Path, output_path: Path, config, seed=None, progress_callback=None, max_duration=None, logo_path=None):
     if not input_path.exists():
         raise FileNotFoundError(f"video file not found: {input_path}")
@@ -286,19 +352,21 @@ def process_video(input_path: Path, output_path: Path, config, seed=None, progre
     normalized_config = normalize_video_processing_config(config)
     rng = random.Random(seed)
     metadata = probe_video(input_path)
-    if normalized_config.get("trimEnabled", True):
+    head_trim = tail_trim = 0
+    if normalized_config["trimEnabled"] and normalized_config["trimMode"] == "fixed":
+        validate_fixed_trim(normalized_config, metadata["duration"])
+        head_trim = normalized_config["trimHeadSeconds"]
+        tail_trim = normalized_config["trimTailSeconds"]
+    elif normalized_config["trimEnabled"]:
         head_trim = rng.uniform(normalized_config["trimHeadMin"], normalized_config["trimHeadMax"])
         tail_trim = rng.uniform(normalized_config["trimTailMin"], normalized_config["trimTailMax"])
-    else:
-        head_trim = 0
-        tail_trim = 0
-    max_total_trim = max(0, metadata["duration"] - 1)
-    total_trim = min(head_trim + tail_trim, max_total_trim)
-    if total_trim < head_trim + tail_trim and head_trim + tail_trim > 0:
-        ratio = total_trim / (head_trim + tail_trim)
-        head_trim *= ratio
-        tail_trim *= ratio
-    output_duration = max(0.1, metadata["duration"] - head_trim - tail_trim)
+        # Only random trims may be scaled down to protect short clips.
+        max_total_trim = max(0, metadata["duration"] - 1)
+        if head_trim + tail_trim > max_total_trim:
+            ratio = max_total_trim / (head_trim + tail_trim)
+            head_trim *= ratio
+            tail_trim *= ratio
+    output_duration = metadata["duration"] - head_trim - tail_trim
     video_filter, speed = build_video_filter(
         normalized_config,
         rng,
@@ -359,7 +427,13 @@ def process_video(input_path: Path, output_path: Path, config, seed=None, progre
     command.append(str(output_path))
     if progress_callback:
         progress_callback(35, "Running ffmpeg")
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if result.returncode != 0 or not output_path.exists():
         stderr = (result.stderr or "").strip()
         raise RuntimeError(f"ffmpeg video processing failed: {stderr[:400]}")

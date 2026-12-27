@@ -23,12 +23,31 @@ def test_processing_workspace_import_defaults_and_music_shortcut(client, tmp_pat
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(url + "/processing")
+            expect(page.get_by_role("link", name="事件日历")).to_have_count(0)
             expect(page.get_by_role("button", name="生成新素材", exact=True)).to_be_disabled()
             with page.expect_response(lambda r: r.url.endswith("/api/v2/materials") and r.request.method == "POST") as imported:
                 page.locator('input[aria-label="导入待处理视频"]').set_input_files(source)
             assert imported.value.status == 201
             expect(page.get_by_role("region", name="待处理视频").get_by_role("heading", name=source.stem)).to_be_visible()
             expect(page.get_by_role("button", name="生成新素材", exact=True)).to_be_enabled()
+            page.get_by_text("固定秒数", exact=True).click()
+            head = page.get_by_role("spinbutton", name="删除片头", exact=True)
+            tail = page.get_by_role("spinbutton", name="删除片尾", exact=True)
+            expect(tail).to_have_value("0")
+            head.fill("0.1")
+            tail.fill("0.1")
+            tail.blur()
+            page.get_by_text("随机范围", exact=True).click()
+            expect(head).to_have_count(0)
+            page.get_by_text("固定秒数", exact=True).click()
+            expect(head).to_have_value("0.1")
+            expect(tail).to_have_value("0.1")
+            with page.expect_response(lambda r: r.url.endswith("/api/v2/processing-previews")) as preview:
+                page.get_by_role("button", name="生成前 10 秒预览", exact=True).click()
+            assert preview.value.status == 202
+            config = client.app_store.get(preview.value.json()["id"])["payload"]["config"]
+            assert config["trimMode"] == "fixed"
+            assert config["trimHeadSeconds"] == config["trimTailSeconds"] == 0.1
             visual = page.get_by_role("switch", name="画面预处理", exact=True)
             visual.locator("..").click()
             expect(page.get_by_role("button", name="生成新素材", exact=True)).to_be_disabled()
@@ -36,6 +55,7 @@ def test_processing_workspace_import_defaults_and_music_shortcut(client, tmp_pat
             watermark = page.get_by_role("switch", name="去水印", exact=True)
             watermark.locator("..").click()
             expect(page.locator(".watermark-box")).to_have_count(1)
+            page.get_by_role("dialog", name="去水印设置").locator(".el-dialog__headerbtn").click()
             page.get_by_role("button", name="使用全局参数", exact=True).click()
             expect(watermark).to_have_attribute("aria-checked", "false")
             expect(page.locator(".watermark-box")).to_have_count(0)

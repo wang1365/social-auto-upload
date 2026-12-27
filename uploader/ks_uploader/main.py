@@ -45,6 +45,12 @@ KUAISHOU_DESCRIPTION_EDITORS = (
     'textarea:not([readonly]):not([disabled]):visible, '
     '[contenteditable="true"]:visible, [contenteditable="plaintext-only"]:visible'
 )
+KUAISHOU_DRAFT_SAVE_TIMEOUT_SECONDS = 30
+# 快手把暂存叫「存草稿」，个别版本写作保存草稿/存草稿箱
+KUAISHOU_DRAFT_BUTTON = re.compile(r"^(?:存草稿|存草稿箱|保存草稿|暂存)$")
+KUAISHOU_DRAFT_SAVED_HINT = re.compile(
+    r"(?:已保存|保存成功|已存入|已添加)\S{0,8}草稿|草稿\S{0,8}(?:已保存|保存成功)"
+)
 
 
 def _msg(emoji: str, text: str) -> str:
@@ -294,6 +300,7 @@ class KSBaseUploader(BaseVideoUploader):
         publish_strategy: str | None = None,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         self.publish_date = publish_date
         self.account_file = str(account_file)
@@ -302,6 +309,10 @@ class KSBaseUploader(BaseVideoUploader):
         self.headless = headless
         self.local_executable_path = LOCAL_CHROME_PATH
         self.date_format = "%Y-%m-%d %H:%M"
+        # 只暂存草稿：填好文案和封面后点「存草稿」，交给人工检查后再手动发布
+        self.draft_only = bool(draft_only)
+        self.draft_saved = False
+        self.draft_save_timeout = KUAISHOU_DRAFT_SAVE_TIMEOUT_SECONDS
 
     async def validate_base_args(self):
         if not os.path.exists(self.account_file):
@@ -322,7 +333,8 @@ class KSBaseUploader(BaseVideoUploader):
         }:
             raise ValueError(f"不支持的发布策略: {self.publish_strategy}")
 
-        if self.publish_strategy == KUAISHOU_PUBLISH_STRATEGY_SCHEDULED:
+        # 只存草稿时不设定时发布：草稿箱里的时间没有意义，也容易和人工发布冲突
+        if self.publish_strategy == KUAISHOU_PUBLISH_STRATEGY_SCHEDULED and not self.draft_only:
             self.publish_date = self.validate_publish_date(self.publish_date)
         else:
             self.publish_date = 0
@@ -338,6 +350,53 @@ class KSBaseUploader(BaseVideoUploader):
         await page.keyboard.type(publish_date_hour)
         await page.keyboard.press("Enter")
         await asyncio.sleep(1)
+
+    def _draft_button_groups(self, page: Page):
+        """快手各版本的草稿入口可能是 button、a 或纯文本，按可靠度依次尝试。"""
+        return (
+            page.get_by_role("button", name=KUAISHOU_DRAFT_BUTTON).filter(visible=True),
+            page.locator(
+                'button:has-text("存草稿"), a:has-text("存草稿"), '
+                'button:has-text("保存草稿"), a:has-text("保存草稿")'
+            ).filter(visible=True),
+            page.get_by_text(KUAISHOU_DRAFT_BUTTON).filter(visible=True),
+        )
+
+    async def _wait_draft_saved(self, page: Page, timeout: float | None = None) -> None:
+        """看到保存提示或跳转离开编辑页才算存好，避免把失败当成功。"""
+        timeout = self.draft_save_timeout if timeout is None else timeout
+        deadline = asyncio.get_running_loop().time() + timeout
+        while asyncio.get_running_loop().time() < deadline:
+            hint = page.get_by_text(KUAISHOU_DRAFT_SAVED_HINT).filter(visible=True)
+            if await hint.count():
+                return
+            url = urlsplit(page.url)
+            if url.hostname == "cp.kuaishou.com" and url.path.startswith("/article/manage"):
+                return
+            await page.wait_for_timeout(300)
+        raise RuntimeError(
+            f"点击「存草稿」后等待 {timeout:g} 秒仍未收到快手草稿保存确认，请到快手创作者中心的草稿箱核实"
+        )
+
+    async def save_draft(self, page: Page) -> None:
+        kuaishou_logger.info(_msg("💾", "小人把这条内容存进快手草稿箱，先不发布"))
+        report = getattr(self, "on_upload_progress", None)
+        if report:
+            report("正在保存快手草稿")
+        clicked = False
+        for candidates in self._draft_button_groups(page):
+            if await candidates.count():
+                await candidates.first.click(timeout=5000)
+                clicked = True
+                break
+        if not clicked:
+            await self.capture_description_diagnostic(page)
+            raise RuntimeError(
+                "没找到快手的「存草稿」入口，草稿尚未保存。请检查发布页是否改版，或先用可见浏览器确认按钮位置"
+            )
+        await self._wait_draft_saved(page)
+        self.draft_saved = True
+        kuaishou_logger.success(_msg("🥳", "快手草稿保存成功，去草稿箱就能看到"))
 
     async def wait_for_identity_verification(self, page: Page, *, timeout: float = 600) -> bool:
         """Leave platform identity checks to the user in the visible browser."""
@@ -539,6 +598,7 @@ class KSVideo(KSBaseUploader):
         headless: bool = LOCAL_CHROME_HEADLESS,
         thumbnail_path=None,
         desc: str | None = None,
+        draft_only: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -546,6 +606,7 @@ class KSVideo(KSBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            draft_only=draft_only,
         )
         self.title = title
         self.file_path = file_path
@@ -686,6 +747,10 @@ class KSVideo(KSBaseUploader):
                 await self.set_schedule_time(page, self.publish_date)
 
             await self.wait_for_identity_verification(page)
+            if self.draft_only:
+                await self.save_draft(page)
+                upload_success = True
+                return
             while True:
                 try:
                     publish_button = page.get_by_text("发布", exact=True)
@@ -737,6 +802,7 @@ class KSNote(KSBaseUploader):
         publish_strategy: str | None = None,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        draft_only: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -744,6 +810,7 @@ class KSNote(KSBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            draft_only=draft_only,
         )
         self.image_paths = image_paths
         self.note = note or ""
@@ -827,6 +894,10 @@ class KSNote(KSBaseUploader):
 
         if self.publish_strategy == KUAISHOU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time(page, self.publish_date)
+
+        if self.draft_only:
+            await self.save_draft(page)
+            return
 
         while True:
             try:

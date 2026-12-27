@@ -1,44 +1,5 @@
 export const processingGroups = [
   {
-    key: "trimEnabled",
-    label: "片头与片尾裁剪",
-    hint: "从视频首尾随机裁剪指定时长",
-    fields: [
-      {
-        key: "trimHeadMin",
-        label: "片头最少",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-      {
-        key: "trimHeadMax",
-        label: "片头最多",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-      {
-        key: "trimTailMin",
-        label: "片尾最少",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-      {
-        key: "trimTailMax",
-        label: "片尾最多",
-        min: 0,
-        max: 10,
-        step: 0.1,
-        unit: "秒",
-      },
-    ],
-  },
-  {
     key: "speedEnabled",
     label: "轻微变速",
     hint: "在设定范围内调整播放速度",

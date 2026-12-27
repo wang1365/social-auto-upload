@@ -12,6 +12,7 @@ const aspect = ref(16 / 9);
 const inlineCanvas = ref<InstanceType<typeof WatermarkCanvas>>();
 const editorCanvas = ref<InstanceType<typeof WatermarkCanvas>>();
 const editorOpen = ref(false);
+const settingsOpen = ref(false);
 const editorRegions = ref<WatermarkRegion[]>([]);
 const initialTime = ref(0);
 const drawing = ref(false);
@@ -21,6 +22,7 @@ watch(
   () => {
     aspect.value = 16 / 9;
     editorOpen.value = false;
+    settingsOpen.value = false;
   },
 );
 function enable(value: boolean) {
@@ -30,6 +32,7 @@ function enable(value: boolean) {
     watermarkRegions:
       value && !regions.value.length ? [cornerRegion()] : [...regions.value],
   };
+  settingsOpen.value = value;
 }
 function add(region: WatermarkRegion) {
   if (regions.value.length >= 8) return;
@@ -98,77 +101,96 @@ function maximum(region: WatermarkRegion, key: keyof WatermarkRegion) {
         @change="enable(Boolean($event))"
       />
     </div>
-    <template v-if="config.watermarkEnabled">
-      <p class="muted small">
-        区域按原视频画面的百分比定位，建议比水印略大。复杂背景可能留下修复痕迹，请先预览效果。
-      </p>
-      <div class="watermark-toolbar">
-        <el-select
-          v-model="corner"
-          aria-label="水印常见位置"
-          style="width: 110px"
-        >
-          <el-option label="右上角" value="top-right" /><el-option
-            label="左上角"
-            value="top-left"
-          />
-          <el-option label="右下角" value="bottom-right" /><el-option
-            label="左下角"
-            value="bottom-left"
-          />
-        </el-select>
-        <el-button
-          :disabled="regions.length >= 8"
-          @click="add(cornerRegion(corner))"
-          >添加区域</el-button
-        >
-        <el-button @click="openEditor">在画面上框选</el-button>
-      </div>
-      <p v-if="!materialId" class="muted small">
-        下方为区域示意。可按百分比配置；本地素材支持在原视频上框选和预览。
-      </p>
-      <p class="muted small">点击“在画面上框选”可打开全屏编辑。</p>
-      <WatermarkCanvas
-        ref="inlineCanvas"
-        v-model:aspect="aspect"
-        :material-id="materialId"
-        :regions="regions"
-      />
-      <p v-if="!regions.length" class="watermark-error">
-        请添加至少一个水印区域。
-      </p>
-      <div
-        v-for="(region, index) in regions"
-        :key="index"
-        class="watermark-region"
-      >
-        <div class="watermark-heading">
-          <strong>区域 {{ index + 1 }}</strong
-          ><el-button
-            text
-            type="danger"
-            :aria-label="`删除水印区域 ${index + 1}`"
-            @click="remove(index)"
-            >删除</el-button
+    <el-button
+      v-if="config.watermarkEnabled"
+      size="small"
+      @click="settingsOpen = true"
+      >设置去水印区域</el-button
+    >
+    <el-dialog
+      v-if="config.watermarkEnabled"
+      v-model="settingsOpen"
+      title="去水印设置"
+      width="min(860px, 94vw)"
+      append-to-body
+      destroy-on-close
+      :close-on-click-modal="false"
+    >
+      <template v-if="config.watermarkEnabled">
+        <p class="muted small">
+          区域按原视频画面的百分比定位，建议比水印略大。复杂背景可能留下修复痕迹，请先预览效果。
+        </p>
+        <div class="watermark-toolbar">
+          <el-select
+            v-model="corner"
+            aria-label="水印常见位置"
+            style="width: 110px"
           >
-        </div>
-        <div class="watermark-fields">
-          <label v-for="field in fields" :key="field.key"
-            ><span>{{ field.label }} (%)</span>
-            <el-input-number
-              v-model="region[field.key]"
-              :min="field.key === 'x' || field.key === 'y' ? 0 : 0.5"
-              :max="maximum(region, field.key)"
-              :precision="2"
-              :step="1"
-              :value-on-clear="field.key === 'x' || field.key === 'y' ? 0 : 1"
-              controls-position="right"
-              :aria-label="`水印区域 ${index + 1} ${field.label}`"
+            <el-option label="右上角" value="top-right" /><el-option
+              label="左上角"
+              value="top-left"
             />
-          </label>
+            <el-option label="右下角" value="bottom-right" /><el-option
+              label="左下角"
+              value="bottom-left"
+            />
+          </el-select>
+          <el-button
+            :disabled="regions.length >= 8"
+            @click="add(cornerRegion(corner))"
+            >添加区域</el-button
+          >
+          <el-button @click="openEditor">在画面上框选</el-button>
         </div>
-      </div>
-    </template>
+        <p v-if="!materialId" class="muted small">
+          下方为区域示意。可按百分比配置；本地素材支持在原视频上框选和预览。
+        </p>
+        <p class="muted small">点击“在画面上框选”可打开全屏编辑。</p>
+        <WatermarkCanvas
+          ref="inlineCanvas"
+          v-model:aspect="aspect"
+          :material-id="materialId"
+          :regions="regions"
+        />
+        <p v-if="!regions.length" class="watermark-error">
+          请添加至少一个水印区域。
+        </p>
+        <div
+          v-for="(region, index) in regions"
+          :key="index"
+          class="watermark-region"
+        >
+          <div class="watermark-heading">
+            <strong>区域 {{ index + 1 }}</strong
+            ><el-button
+              text
+              type="danger"
+              :aria-label="`删除水印区域 ${index + 1}`"
+              @click="remove(index)"
+              >删除</el-button
+            >
+          </div>
+          <div class="watermark-fields">
+            <label v-for="field in fields" :key="field.key"
+              ><span>{{ field.label }} (%)</span>
+              <el-input-number
+                v-model="region[field.key]"
+                :min="field.key === 'x' || field.key === 'y' ? 0 : 0.5"
+                :max="maximum(region, field.key)"
+                :precision="2"
+                :step="1"
+                :value-on-clear="field.key === 'x' || field.key === 'y' ? 0 : 1"
+                controls-position="right"
+                :aria-label="`水印区域 ${index + 1} ${field.label}`"
+              />
+            </label>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <el-button type="primary" @click="settingsOpen = false">完成</el-button>
+      </template>
+    </el-dialog>
     <el-dialog
       v-model="editorOpen"
       title="全屏框选水印区域"

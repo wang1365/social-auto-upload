@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "拾光分发浏览器助手",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "由用户点击导入 YouTube 或 QQ 音乐登录凭据，保存在本机用于下载。",
   "permissions": [
     "cookies"

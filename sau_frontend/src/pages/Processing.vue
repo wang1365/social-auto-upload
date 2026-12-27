@@ -245,7 +245,7 @@ function restoreConfig() {
         <div class="processor-visual-switch">
           <div>
             <strong>画面预处理</strong>
-            <p class="muted small">去水印、Logo 水印、裁剪、变速、滤镜等</p>
+            <p class="muted small">片头与片尾裁剪、去水印、Logo 水印、变速、滤镜等</p>
           </div>
           <el-switch v-model="visual" aria-label="画面预处理" />
         </div>

@@ -9,17 +9,44 @@
       "get": {
         "summary": "Tags",
         "operationId": "tags_api_v2_favorite_tags_get",
+        "parameters": [
+          {
+            "name": "publication",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unpublished",
+                "published"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Publication"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/FavoriteTag"
                   },
-                  "type": "array",
                   "title": "Response Tags Api V2 Favorite Tags Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -30,14 +57,14 @@
         "summary": "Add Tag",
         "operationId": "add_tag_api_v2_favorite_tags_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/FavoriteTagInput"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {

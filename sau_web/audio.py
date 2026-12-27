@@ -232,14 +232,23 @@ def import_network(library, services, payload, progress):
                 options["cookiefile"] = str(cookie)
             options["proxy"] = ""
         try:
-            with YoutubeDL(options) as downloader:
-                metadata = downloader.extract_info(url, download=False)
-                if not metadata or metadata.get("entries"):
-                    raise ValueError("暂不支持歌单或专辑")
-                is_preview = bool(metadata.get("is_preview") or metadata.get("availability") == "preview")
-                if is_preview and not payload.get("allow_preview"):
-                    raise ValueError("平台仅提供试听片段；如需导入请勾选“允许导入试听片段”")
-                downloader.process_info(metadata)
+            from contextlib import nullcontext
+            if source == "youtube" and options.get("cookiefile"):
+                from myUtils.youtube_downloader import ytdlp_cookie_copy
+                cookie_context = ytdlp_cookie_copy(options["cookiefile"])
+            else:
+                cookie_context = nullcontext(None)
+            with cookie_context as temporary_cookie:
+                if temporary_cookie:
+                    options["cookiefile"] = temporary_cookie
+                with YoutubeDL(options) as downloader:
+                    metadata = downloader.extract_info(url, download=False)
+                    if not metadata or metadata.get("entries"):
+                        raise ValueError("暂不支持歌单或专辑")
+                    is_preview = bool(metadata.get("is_preview") or metadata.get("availability") == "preview")
+                    if is_preview and not payload.get("allow_preview"):
+                        raise ValueError("平台仅提供试听片段；如需导入请勾选“允许导入试听片段”")
+                    downloader.process_info(metadata)
         except ValueError:
             raise
         except Exception:

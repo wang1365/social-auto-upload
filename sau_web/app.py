@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from sau_web import schemas
-from sau_web.adapters import PLATFORMS
+from sau_web.adapters import DRAFT_PLATFORMS, PLATFORMS
 from sau_web.paths import default_home
 from sau_web.runtime import Runtime, configure
 from sau_web.store import ACTIVE, Conflict, Store
@@ -179,8 +179,16 @@ def create_app(home: Path | None = None, *, start_workers=True):
     def services():
         return app.state.services
 
-    def processing_config(value):
+    def processing_config(value, source=None):
         config = services().normalize_video_processing_config(value)
+        if source is not None and config["trimEnabled"] and config["trimMode"] == "fixed":
+            from myUtils.video_processor import validate_fixed_trim
+
+            try:
+                duration = services().probe_video(source)["duration"]
+            except RuntimeError as exc:
+                raise ValueError(f"无法确认视频时长，请检查素材和 FFprobe：{exc}") from exc
+            validate_fixed_trim(config, duration)
         return LogoLibrary(home).validate_config(config)
 
     def account(account_id):
@@ -585,9 +593,16 @@ def create_app(home: Path | None = None, *, start_workers=True):
             if len({item.material_id for item in body.items}) != len(body.items):
                 error("同一批次不能重复选择素材")
             if any(item.draft_only for item in body.items) and any(
-                row["type"] != 1 for row in chosen_accounts
+                row["type"] not in DRAFT_PLATFORMS for row in chosen_accounts
             ):
-                error("暂存草稿目前只支持小红书账号，请取消其他平台账号或关闭暂存")
+                unsupported = "、".join(
+                    dict.fromkeys(
+                        PLATFORMS[row["type"]]["name"]
+                        for row in chosen_accounts
+                        if row["type"] not in DRAFT_PLATFORMS
+                    )
+                )
+                error(f"暂存草稿暂不支持{unsupported}账号，请取消该账号或关闭暂存")
             jobs = []
             for item in body.items:
                 row, path = material_path(item.material_id)
@@ -637,9 +652,10 @@ def create_app(home: Path | None = None, *, start_workers=True):
     @app.post(API + "/processing-previews", response_model=schemas.TaskCreated, status_code=202)
     def processing_preview(body: schemas.ProcessingPreviewInput):
         with mutation_lock:
-            row, _path = material_path(body.material_id)
+            row, path = material_path(body.material_id)
             config = processing_config(
-                body.processing_config if body.processing_config is not None else services().get_video_processing_settings()
+                body.processing_config if body.processing_config is not None else services().get_video_processing_settings(),
+                source=path,
             )
             payload = {"processing_preview": True, "config": config}
             key = hashlib.sha256(json.dumps({"material_id": row["id"], **payload}, sort_keys=True).encode()).hexdigest()[:24]
@@ -708,6 +724,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
         cookie = None if telegram else service.get_youtube_cookie_path()
         proxy = service.get_system_setting("download_proxy", "").strip() or None
         metadata_failed = False
+        used_public_fallback = False
         try:
             metadata = (service.extract_telegram_metadata if telegram else service.extract_video_metadata)(
                 url, proxy=proxy, cookiefile=str(cookie) if cookie else None,
@@ -721,6 +738,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
         if not original and not telegram:
             try:
                 original = service.extract_youtube_public_title(url, proxy=proxy)
+                used_public_fallback = bool(original)
             except Exception:
                 pass
         if not original:
@@ -729,11 +747,18 @@ def create_app(home: Path | None = None, *, start_workers=True):
             error("未能读取视频标题，请手动填写或稍后重试")
         original = original[:2000]
         result = {"url": url, "original": original}
+        warnings = []
+        if used_public_fallback and cookie:
+            # Public oEmbed succeeds without credentials; do not let it hide a
+            # stale YouTube login that will fail the actual download step.
+            warnings.append(
+                "标题来自 YouTube 公开页面，当前登录凭据未通过校验；直接下载可能失败，建议到设置重新同步 YouTube 登录信息"
+            )
         if body.optimize:
             if not configuration()["llm"]["model"]:
-                result["warning"] = "已抓取原标题；请在设置中配置大模型以翻译和推荐标题，也可直接手动填写"
+                warnings.append("已抓取原标题；请在设置中配置大模型以翻译和推荐标题，也可直接手动填写")
+                result["warning"] = "；".join(dict.fromkeys(warnings))
                 return result
-            warnings = []
             try:
                 result["translated"] = translate_title_to_zh(original, strict=True)
             except ValueError as exc:
@@ -742,6 +767,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 result["recommendations"] = recommend_titles(original)
             except ValueError as exc:
                 warnings.append(str(exc))
+        if warnings:
             result["warning"] = "；".join(dict.fromkeys(warnings))
         return result
 
@@ -808,7 +834,10 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 row["filename"],
                 {
                     "material_id": row["id"],
-                    "config": processing_config(body.processing_config if body.processing_config is not None else services().get_video_processing_settings()) if body.preprocess else None,
+                    "config": processing_config(
+                        body.processing_config if body.processing_config is not None else services().get_video_processing_settings(),
+                        source=path,
+                    ) if body.preprocess else None,
                     "audio_edit": AudioLibrary(home, store).validate_edit(body.audio_edit.model_dump() if body.audio_edit else None),
                     "workflow": body.workflow,
                 },

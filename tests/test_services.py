@@ -17,7 +17,9 @@ class ServiceLayerTests(unittest.TestCase):
 
             cookie_path = base / "cookies.txt"
             cookie_path.write_text(
-                "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tFALSE\t0\tSID\tvalue\n",
+                "# Netscape HTTP Cookie File\n"
+                ".youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tlogin\n"
+                ".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tpapisid\n",
                 encoding="utf-8",
             )
             uploaded = settings.upload_youtube_cookie(cookie_path)
