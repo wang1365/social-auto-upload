@@ -93,6 +93,14 @@ def test_session_origin_and_media_are_protected(client):
     with TestClient(client.app) as stranger:
         assert stranger.get("/api/v2/accounts").status_code == 401
         assert stranger.get("/api/v2/materials/1/video").status_code == 401
+        # A malformed cursor keeps the request finite even if the auth guard regresses.
+        streams = ["/api/v2/events"]
+        if "/api/v2/agent/events" in client.app.openapi()["paths"]:
+            streams.append("/api/v2/agent/events")
+        for path in streams:
+            headers = {"Last-Event-ID": "invalid"}
+            assert stranger.get(path, headers=headers).status_code == 401
+            assert client.get(path, headers=headers).status_code == 400
         assert (
             stranger.get(
                 "/api/v2/session", headers={"Origin": "https://evil.example"}
@@ -165,6 +173,8 @@ def test_batch_idempotency_granularity_and_resource_guards(client):
     assert client.post(f"/api/v2/tasks/{task['id']}/cancel").status_code == 204
     assert client.delete(f"/api/v2/tasks/{task['id']}").status_code == 204
     assert client.get(f"/api/v2/materials/{media['id']}").status_code == 200
+    video = client.get(f"/api/v2/materials/{media['id']}/video")
+    assert video.content == b"example video content"
     assert client.delete(f"/api/v2/materials/{media['id']}").status_code == 204
 
 
@@ -218,24 +228,29 @@ def test_recovery_and_unknown_publishing_cannot_retry(client):
 
 
 @pytest.mark.parametrize("platform", [1, 2, 3, 4])
-def test_publish_requires_positive_receipt(client, platform):
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_publish_requires_positive_receipt(client, platform, confirmed):
     media, user = material(client), account(client, platform)
     task = publish(client, media, user).json()["tasks"][0]
     client.app_store.claim(task["id"])
 
-    class ConfirmedUploader:
+    class Uploader:
         async def main(self):
             self.publish_attempted = True
             self.on_publish_attempt()
-            self.publish_confirmed = True
-            self.on_publish_confirmed()
+            if confirmed:
+                self.publish_confirmed = True
+                self.on_publish_confirmed()
 
     with (
         patch("sau_web.adapters.check", new=AsyncMock(return_value=True)),
-        patch("sau_web.adapters.make_uploader", return_value=ConfirmedUploader()),
+        patch("sau_web.adapters.make_uploader", return_value=Uploader()),
     ):
         Worker(client.runtime_home, task["id"]).run()
-    assert client.app_store.get(task["id"])["status"] == "succeeded"
+    expected = "succeeded" if confirmed else "unknown"
+    assert client.app_store.get(task["id"])["status"] == expected
+    if not confirmed:
+        assert client.post(f"/api/v2/tasks/{task['id']}/retry").status_code == 409
 
 
 @pytest.mark.parametrize("attempted,expected", [(False, "failed"), (True, "unknown")])
