@@ -12,6 +12,39 @@ from tests.test_browser_cookie_ui import local_server
 from tests.test_web import client, material  # noqa: F401
 
 
+def test_library_publish_selection_survives_reload_and_merges_existing_draft(client):
+    for filename in ("first.mp4", "second.mp4"):
+        material(client, filename)
+    with local_server(client.app) as url, sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            cards = page.locator(".selected-material")
+            rows = page.get_by_role("row")
+            next_step = page.get_by_role("button", name="下一步：预处理", exact=True)
+            page.goto(url + "/materials")
+            rows.filter(has_text="first").get_by_role("button", name="发布", exact=True).click()
+            expect(next_step).to_be_enabled()
+            page.reload()
+            expect(cards).to_have_count(1)
+            expect(cards).to_contain_text("first.mp4")
+
+            # Re-select the first video alongside a new one. Keep the original only once.
+            page.get_by_role("link", name="素材库", exact=True).click()
+            for title in ("first", "second"):
+                rows.filter(has_text=title).locator(".el-checkbox").click()
+            page.get_by_role("button", name="去发布", exact=True).click()
+            expect(next_step).to_be_enabled()
+            expect(cards).to_have_count(2)
+            page.reload()
+            expect(cards).to_have_count(2)
+            expect(cards.filter(has_text="first.mp4")).to_have_count(1)
+            expect(cards.filter(has_text="second.mp4")).to_have_count(1)
+            assert not client.app_store.list(kind="publish")
+        finally:
+            browser.close()
+
+
 def test_publish_material_selection_across_pages_and_picker_modes(client):
     for index in range(21):
         material(client, f"selection-{index:02d}.mp4")

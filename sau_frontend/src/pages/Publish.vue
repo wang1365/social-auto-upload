@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   Plus,
@@ -14,6 +14,7 @@ import {
 import { ElMessage } from "element-plus";
 import {
   api,
+  ApiError,
   media,
   post,
   upload,
@@ -440,7 +441,6 @@ onMounted(async () => {
     const fromLibrary = JSON.parse(
       sessionStorage.getItem("sau-publish-selection") || "[]",
     ) as number[];
-    sessionStorage.removeItem("sau-publish-selection");
     if (fromLibrary.length) {
       sourceMode.value = "local";
       flow.value = emptyFlow();
@@ -452,7 +452,14 @@ onMounted(async () => {
       ]),
     ];
     const results = await Promise.all(
-      ids.map((id) => api<Material>(`/materials/${id}`).catch(() => null)),
+      ids.map((id) =>
+        api<Material>(`/materials/${id}`).catch((error) => {
+          // 从素材库合并时，仅移除确认已删除的素材，避免网络异常覆盖原草稿。
+          if (fromLibrary.length && !(error instanceof ApiError && error.status === 404))
+            throw error;
+          return null;
+        }),
+      ),
     );
     materials.value = results.filter((m): m is Material => m !== null);
     const available = new Set(materials.value.map((m) => m.id));
@@ -465,6 +472,12 @@ onMounted(async () => {
     });
     if (results.some((r) => !r))
       ElMessage.warning("部分草稿素材已不存在，已从列表中移除");
+    if (fromLibrary.length) {
+      // 初始化期间不会自动保存。等监听器更新请求标识后再保存合并的草稿。
+      await nextTick();
+      writePublishWorkspace("draft", JSON.stringify(draft.value));
+      sessionStorage.removeItem("sau-publish-selection");
+    }
     current.value = materials.value[0]?.id || null;
     const settings = await api<{
       publishTopicPresets: Record<string, string[]>;
