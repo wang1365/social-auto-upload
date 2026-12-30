@@ -296,6 +296,76 @@ def register_automation(app, home, store, lock, prepare_batch, account, runtime)
                 )
             engine.advance(c, key)
 
+    @router.post("/workflows/{key}/republish")
+    def republish(key: int):
+        """Turn a simulated workflow into an explicitly approved real publish."""
+        with lock, engine.write() as c:
+            run = one(c, "SELECT * FROM workflow_runs WHERE id=?", (key,))
+            if run["status"] != "simulated":
+                raise Conflict("只有模拟完成的任务可以转为正式发布")
+            if not run["final"]:
+                raise Conflict("任务没有可发布的成片")
+            config = settings(c)
+            if config.simulation:
+                raise Conflict("请先在助手设置中关闭模拟运行")
+            if run["url"] and c.execute(
+                """SELECT 1 FROM video_link_history WHERE url=?
+                   AND (published_at IS NOT NULL OR manual_published_at IS NOT NULL)""",
+                (run["url"],),
+            ).fetchone():
+                raise Conflict("该视频已有发布记录，请先核实")
+            review = one(c, "SELECT copies,batches,approved FROM publish_reviews WHERE run=?", (key,))
+            copies = json.loads(review["copies"] or "{}")
+            recipe = m.Recipe.model_validate_json(run["recipe"])
+            approved = json.loads(review["approved"] or "{}")
+            saved_accounts = approved.get("item", {}).get("account_ids", [])
+            account_ids = list(dict.fromkeys(saved_accounts or recipe.account_ids))
+            if not account_ids:
+                raise Conflict("任务没有保存发布账号")
+            groups = {}
+            for aid in account_ids:
+                account_row = account(aid)
+                if account_row["status"] != 1:
+                    raise Conflict(f"账号 {aid} 登录已失效，请先登录")
+                if not account_row["automation_enabled"]:
+                    raise Conflict(f"账号 {aid} 未开启真实发布权限")
+                groups.setdefault(str(account_row["type"]), []).append(aid)
+
+            task_ids = []
+            publish_at = time.time()
+            for platform, accounts in groups.items():
+                copy = copies.get(platform)
+                if not copy:
+                    raise ValueError("原任务缺少所选平台的文案")
+                batch = schemas.PublishBatch(
+                    request_key="republish-" + uuid.uuid4().hex,
+                    account_ids=accounts,
+                    items=[schemas.PublishItem(material_id=run["final"], **copy)],
+                )
+                fingerprint, jobs = prepare_batch(batch)
+                for job in jobs:
+                    targets = job.get("prepare", {}).get("publish_jobs", []) if job.get("prepare") else [job]
+                    for target in targets:
+                        target["automation"] = True
+                        target["schedule_at"] = publish_at
+                        target["simulation"] = False
+                batch_id = store.insert_batch(c, batch.request_key, fingerprint, jobs)
+                task_ids.extend(
+                    row[0] for row in c.execute(
+                        "SELECT id FROM web_tasks WHERE parent_id=?", (batch_id,)
+                    )
+                )
+
+            c.execute(
+                "UPDATE publish_reviews SET batches=? WHERE run=?",
+                (dumps(task_ids), key),
+            )
+            c.execute(
+                "UPDATE workflow_runs SET status='scheduled',schedule_at=?,simulation=0 WHERE id=?",
+                (publish_at, key),
+            )
+            return {"task_ids": task_ids}
+
     @router.post("/workflows/{key}/{action}")
     def control(key: int, action: Literal["pause", "resume", "cancel"]):
         stop = None
@@ -363,15 +433,6 @@ def register_automation(app, home, store, lock, prepare_batch, account, runtime)
                     raise Conflict("该来源已有发布或待核实任务，请先到平台核实")
                 groups = {}
                 for aid in dict.fromkeys(item.account_ids):
-                    already = c.execute(
-                        """SELECT count(*) FROM web_tasks
-                           WHERE kind='publish' AND account_id=?
-                             AND date(created_at,'localtime')=date('now','localtime')""",
-                        (aid,),
-                    ).fetchone()[0]
-                    requested = sum(1 for selected in body.items if aid in set(selected.account_ids))
-                    if already + requested > config.daily_publish_limit:
-                        raise Conflict(f"账号 {aid} 今日发布上限为 {config.daily_publish_limit} 条")
                     groups.setdefault(str(account(aid)["type"]), []).append(aid)
                 ids = []
                 schedule_at = next_schedule(config)

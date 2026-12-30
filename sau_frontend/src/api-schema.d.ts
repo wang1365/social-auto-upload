@@ -492,6 +492,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/materials/{material_id}/covers/compose": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Compose Cover */
+    post: operations["compose_cover_api_v2_materials__material_id__covers_compose_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/materials/{material_id}/covers/{cover_id}": {
     parameters: {
       query?: never;
@@ -864,6 +881,26 @@ export interface paths {
     put?: never;
     /** Correct */
     post: operations["correct_api_v2_workflows__key__correct_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/workflows/{key}/republish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Republish
+     * @description Turn a simulated workflow into an explicitly approved real publish.
+     */
+    post: operations["republish_api_v2_workflows__key__republish_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1589,6 +1626,13 @@ export interface components {
       id: string;
       /** Tasks */
       tasks: components["schemas"]["Task"][];
+    };
+    /** Body_compose_cover_api_v2_materials__material_id__covers_compose_post */
+    Body_compose_cover_api_v2_materials__material_id__covers_compose_post: {
+      /** Cover Id */
+      cover_id: string;
+      /** Image */
+      image: string;
     };
     /** Body_import_cookie_api_v2_accounts__account_id__cookie_post */
     Body_import_cookie_api_v2_accounts__account_id__cookie_post: {
@@ -3859,10 +3903,46 @@ export interface operations {
       };
     };
   };
+  compose_cover_api_v2_materials__material_id__covers_compose_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        material_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_compose_cover_api_v2_materials__material_id__covers_compose_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CoverResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   cover_image_api_v2_materials__material_id__covers__cover_id__get: {
     parameters: {
       query?: {
         variant?: string;
+        download?: boolean;
       };
       header?: never;
       path: {
@@ -4591,6 +4671,37 @@ export interface operations {
         "application/json": components["schemas"]["Correction"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  republish_api_v2_workflows__key__republish_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

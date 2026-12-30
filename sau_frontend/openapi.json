@@ -1601,6 +1601,55 @@
         }
       }
     },
+    "/api/v2/materials/{material_id}/covers/compose": {
+      "post": {
+        "summary": "Compose Cover",
+        "operationId": "compose_cover_api_v2_materials__material_id__covers_compose_post",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Material Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_compose_cover_api_v2_materials__material_id__covers_compose_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/materials/{material_id}/covers/{cover_id}": {
       "get": {
         "summary": "Cover Image",
@@ -1632,6 +1681,16 @@
               "type": "string",
               "default": "source",
               "title": "Variant"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Download"
             }
           }
         ],
@@ -2460,6 +2519,44 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/workflows/{key}/republish": {
+      "post": {
+        "summary": "Republish",
+        "description": "Turn a simulated workflow into an explicitly approved real publish.",
+        "operationId": "republish_api_v2_workflows__key__republish_post",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4255,6 +4352,25 @@
           "tasks"
         ],
         "title": "BatchResult"
+      },
+      "Body_compose_cover_api_v2_materials__material_id__covers_compose_post": {
+        "properties": {
+          "cover_id": {
+            "type": "string",
+            "title": "Cover Id"
+          },
+          "image": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Image"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cover_id",
+          "image"
+        ],
+        "title": "Body_compose_cover_api_v2_materials__material_id__covers_compose_post"
       },
       "Body_import_cookie_api_v2_accounts__account_id__cookie_post": {
         "properties": {

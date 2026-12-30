@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import { media, post, prefix } from "../api";
+import { api, media, post, prefix } from "../api";
 import { ElMessage } from "element-plus";
 
 const props = defineProps<{ materialId: number; douyin?: boolean }>();
@@ -9,6 +9,7 @@ const cover = defineModel<string | null>({ default: null });
 const landscape = defineModel<string | null>("landscape", { default: null });
 const emit = defineEmits<{ busy: [value: boolean] }>();
 const video = ref<HTMLVideoElement>();
+const imageInput = ref<HTMLInputElement>();
 const time = ref(0),
   duration = ref(0),
   busy = ref(false),
@@ -140,6 +141,34 @@ async function replace(slot: "portrait" | "landscape") {
     setBusy(false);
   }
 }
+function openCompose() {
+  if (!cover.value || busy.value) return;
+  imageInput.value?.click();
+}
+async function compose(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || !cover.value || busy.value) return;
+  setBusy(true);
+  try {
+    const form = new FormData();
+    form.append("cover_id", cover.value);
+    form.append("image", file);
+    const result = await api<{ id: string }>(
+      `/materials/${props.materialId}/covers/compose`,
+      { method: "POST", body: form },
+    );
+    cover.value = result.id;
+    landscape.value = null;
+    dual.value = false;
+    ElMessage.success("抖音合成封面已生成");
+  } catch (error) {
+    ElMessage.error((error as Error).message);
+  } finally {
+    setBusy(false);
+  }
+}
 </script>
 
 <template>
@@ -194,6 +223,26 @@ async function replace(slot: "portrait" | "landscape") {
       >
       <el-button v-if="cover" :disabled="busy" @click="cover = null"
         >使用平台默认封面</el-button
+      >
+      <el-button
+        v-if="douyin"
+        :disabled="busy || !cover"
+        @click="openCompose"
+        >上下合成抖音封面</el-button
+      >
+      <input
+        ref="imageInput"
+        class="cover-upload-input"
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/bmp"
+        @change="compose"
+      />
+      <a
+        v-if="cover"
+        class="cover-download"
+        :href="image(cover) + '&download=true'"
+        download="douyin-cover.jpg"
+        >下载当前封面</a
       >
     </div>
     <div v-if="douyin" class="dual-toggle">
@@ -286,6 +335,14 @@ async function replace(slot: "portrait" | "landscape") {
 }
 .cover-controls .el-button + .el-button {
   margin-left: 0;
+}
+.cover-upload-input {
+  display: none;
+}
+.cover-download {
+  color: var(--el-color-primary);
+  font-size: 13px;
+  text-decoration: none;
 }
 .dual-toggle {
   display: flex;

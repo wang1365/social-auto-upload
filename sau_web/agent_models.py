@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Literal, NamedTuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import Field, field_validator, model_validator
 
@@ -14,7 +14,7 @@ from sau_web.schemas import AudioEdit, Input
 
 def channel_url(value):
     parsed = urlsplit(value.strip())
-    path = parsed.path.rstrip("/")
+    path = unquote(parsed.path).rstrip("/")
     path = re.sub(r"/(videos|shorts|featured)$", "", path)
     if (
         parsed.scheme != "https"

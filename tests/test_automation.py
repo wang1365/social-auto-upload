@@ -169,6 +169,19 @@ def test_channel_incremental_scan_and_quota(client, monkeypatch):
     )
 
 
+def test_channel_url_accepts_encoded_unicode_handle_and_removes_feed_suffix(client):
+    response = client.post(
+        API + "/subscriptions",
+        json={
+            "url": "https://www.youtube.com/@%E9%AD%94%E5%BD%A2%E4%B8%96%E7%95%8C/shorts",
+            "topic": "原神游戏视频",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert get(client, "/subscriptions")[0]["url"] == "https://www.youtube.com/@魔形世界"
+
+
 def test_scan_history_separates_channels_and_handles_failed_checks(client):
     a, b = [post(client, "/subscriptions", {"url": CHANNEL + name, "topic": "技术"})["id"]
             for name in ("one", "two")]
@@ -237,6 +250,49 @@ def test_approval_transaction_rejects_stale_and_duplicate(client):
     assert len(client.app_store.list(kind="publish")) == 2
 
 
+def test_manual_approval_ignores_daily_limit(client):
+    client.put(API + "/agent/settings", json={"daily_publish_limit": 1})
+    aid = account(client, 3)["id"]
+
+    def prepare(filename):
+        source = material(client, filename)
+        post(client, "/workflows", {"material_id": source["id"]})
+        run = get(client, "/workflows")[0]
+        finish(client, run["task"], {"copies": COPIES})
+        return {
+            "id": run["id"],
+            "version": 1,
+            "material_id": source["id"],
+            "copies": COPIES,
+            "account_ids": [aid],
+        }
+
+    first = prepare("第一条.mp4")
+    second = prepare("第二条.mp4")
+    assert client.post(API + "/reviews/approve", json={"items": [first]}).is_success
+    result = client.post(API + "/reviews/approve", json={"items": [second]})
+    assert result.is_success, result.text
+    assert len(client.app_store.list(kind="publish")) == 2
+
+
+def test_video_topics_are_optional_and_allow_previous_limit(client):
+    source = material(client)
+    user = account(client, 3)
+    payload = {
+        "request_key": "topic-optional",
+        "items": [{
+            "material_id": source["id"],
+            "title": "标题",
+            "tags": [],
+        }],
+        "account_ids": [user["id"]],
+    }
+    assert client.post(API + "/publish-batches", json=payload).status_code == 202
+    payload["request_key"] = "topic-allow-six"
+    payload["items"][0]["tags"] = ["一", "二", "三", "四", "五", "六"]
+    assert client.post(API + "/publish-batches", json=payload).status_code == 202
+
+
 def test_confirmed_accounts_not_retried(client):
     source = material(client)
     accounts = [account(client, i)["id"] for i in (1, 3)]
@@ -286,6 +342,14 @@ def test_automation_account_switch_and_simulated_receipt_are_separate(client):
     client.app_store.update(task, status="succeeded", result={"simulated": True, "confirmed": False})
     client.app.state.automation.tick()
     assert get(client, "/workflows")[0]["status"] == "simulated"
+    client.put(API + "/agent/settings", json={"simulation": False})
+    republish = client.post(API + f"/workflows/{run['id']}/republish")
+    assert republish.is_success, republish.text
+    new_task = republish.json()["task_ids"][0]
+    assert client.app_store.get(new_task)["payload"]["simulation"] is False
+    client.app_store.update(new_task, status="succeeded", result={"confirmed": True})
+    client.app.state.automation.tick()
+    assert get(client, "/workflows")[0]["status"] == "published"
 
 
 def test_usage_endpoint_and_shanghai_schedule_shape(client):

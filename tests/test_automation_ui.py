@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -47,7 +48,12 @@ def test_provider_selection_and_credential_reset(client, monkeypatch):
             choose("自定义（OpenAI 兼容）")
             form.get_by_placeholder("例如 http://127.0.0.1:11434/v1").fill("http://localhost:11434/v1")
             form.get_by_placeholder("填写供应商提供的通用对话模型名称").fill("local/model:7b")
-            form.get_by_role("button", name="保存设置").click()
+            with page.expect_request(
+                lambda request: request.url.endswith("/agent/settings")
+                and request.method == "PUT"
+            ) as save_request:
+                form.get_by_role("button", name="保存设置").click()
+            assert "usage" not in json.loads(save_request.value.post_data)
             expect(page.get_by_text("已保存助手设置")).to_be_visible()
             page.reload()
             expect(form.get_by_placeholder("填写供应商提供的通用对话模型名称")).to_have_value("local/model:7b")
@@ -124,12 +130,18 @@ def test_subscription_and_review_in_browser(client):
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(url + "/agent")
+            expect(page.get_by_text("今天的运营节奏")).to_be_visible()
+            page.get_by_role("button", name="AI 助手", exact=True).click()
             expect(page.get_by_text("今天要处理哪些视频？")).to_be_visible()
             output = Path(".cache/web-qa")
             output.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(output / "agent-chat.png"), animations="disabled")
             page.get_by_role("button", name="新建订阅").click()
             dialog = page.get_by_role("dialog")
+            expect(dialog.locator(".el-form-item.is-required")).to_have_count(2)
+            dialog.get_by_role("button", name="确认启用").click()
+            expect(dialog.get_by_text("请输入 YouTube 频道链接")).to_be_visible()
+            expect(dialog.get_by_text("请填写 AI 选题方向")).to_be_visible()
             dialog.get_by_placeholder("https://www.youtube.com/@频道名称").fill(
                 "https://www.youtube.com/@testing"
             )

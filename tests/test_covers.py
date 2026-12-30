@@ -55,6 +55,63 @@ def test_frames_are_real_immutable_and_have_douyin_variants(client, cover_video)
     assert not client.app_store.list(kind="publish")
 
 
+def test_douyin_cover_can_be_composed_and_downloaded(client, cover_video, tmp_path):
+    row, video = cover_video
+    base = select_cover(client, row, .2)
+    image_path = tmp_path / "bottom.png"
+    subprocess.run(
+        [
+            shutil.which("ffmpeg"),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:size=120x80",
+            "-frames:v",
+            "1",
+            str(image_path),
+        ],
+        check=True,
+        timeout=30,
+    )
+    image = image_path.read_bytes()
+    response = client.post(
+        f"/api/v2/materials/{row['id']}/covers/compose",
+        data={"cover_id": base["id"]},
+        files={"image": ("bottom.png", image, "image/png")},
+    )
+    assert response.status_code == 200, response.text
+    composed = response.json()
+    assert composed["id"] != base["id"]
+    download = client.get(
+        f"/api/v2/materials/{row['id']}/covers/{composed['id']}?download=true"
+    )
+    assert download.status_code == 200 and download.content.startswith(b"\xff\xd8")
+    assert "attachment" in download.headers["content-disposition"]
+    source = Covers(client.runtime_home).resolve(row["id"], video, composed["id"])
+    probe = subprocess.run(
+        [
+            shutil.which("ffprobe"),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=s=x:p=0",
+            str(source),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    assert probe.stdout.decode().strip() == "900x1200"
+    metadata = json.loads((source.parent / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["composed_from"] == base["id"]
+
+
 @pytest.mark.parametrize("seconds", [-1, 2, 9999, "NaN", "Infinity"])
 def test_invalid_frame_time_does_not_create_cover_or_publish(client, cover_video, seconds):
     row, _ = cover_video

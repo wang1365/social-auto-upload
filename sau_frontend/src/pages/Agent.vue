@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { useRoute } from "vue-router";
-import { ElMessage } from "element-plus";
+import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { MagicStick, Plus, Refresh } from "@element-plus/icons-vue";
 import { api, post } from "../api";
 import { act, confirm, date, drawerTask, state, titleOf } from "../state";
@@ -24,8 +24,10 @@ import WatermarkCanvas from "../components/WatermarkCanvas.vue";
 import AgentSettings from "../components/AgentSettings.vue";
 import AgentRecipe from "../components/AgentRecipe.vue";
 import AgentReviews from "../components/AgentReviews.vue";
+import AgentHome from "../components/AgentHome.vue";
 import ScanHistory from "../components/ScanHistory.vue";
 const tabs = {
+  overview: "运营总览",
   chat: "AI 助手",
   subs: "频道订阅",
   candidates: "选题中心",
@@ -34,7 +36,11 @@ const tabs = {
   settings: "助手设置",
 };
 const route = useRoute();
-const tab = ref(route.query.tab === "settings" ? "settings" : "chat");
+type AgentTab = keyof typeof tabs;
+const requestedTab = String(route.query.tab || "");
+const tab = ref<AgentTab>(
+  requestedTab in tabs ? (requestedTab as AgentTab) : "overview",
+);
 const config = ref<Config>();
 const activeModel = ref("");
 function updateStatus(saved: Config) {
@@ -85,8 +91,17 @@ const thread = computed(() =>
 const dialog = ref(false),
   editing = ref<number>(),
   rule = ref(defaultRule()),
+  ruleForm = ref<FormInstance>(),
   correct = ref<Run>(),
   drawing = ref(false);
+const ruleRules: FormRules = {
+  url: [
+    { required: true, message: "请输入 YouTube 频道链接", trigger: "blur" },
+  ],
+  topic: [
+    { required: true, message: "请填写 AI 选题方向", trigger: "blur" },
+  ],
+};
 const working = computed(() =>
   runs.value.filter(
     (r) =>
@@ -181,6 +196,7 @@ function openRule(value?: Rule, key?: number) {
 }
 async function saveRule() {
   if (busy.value) return;
+  if (!(await ruleForm.value?.validate())) return;
   busy.value = true;
   try {
     await act(async () => {
@@ -216,7 +232,7 @@ async function applyCorrection() {
 }
 async function saveConfig(test = false) {
   if (!config.value) return;
-  const { installed, used, has_key, providers, ready, ...data } = config.value;
+  const { installed, used, has_key, providers, ready, usage, ...data } = config.value;
   if (!data.model.trim() || !data.base_url.trim())
     return ElMessage.warning("请填写 API 地址和模型名称或接入点 ID");
   if (/^qwen-mt/i.test(data.model.trim()))
@@ -235,6 +251,17 @@ async function saveConfig(test = false) {
 async function cancel(id: number) {
   if (await confirm("停止后续步骤并取消当前任务？已完成的素材会保留。"))
     await action("/workflows/" + id + "/cancel");
+}
+async function republish(r: Run) {
+  if (
+    !(await confirm(
+      "将使用原成片和文案向已开启真实发布权限的账号提交正式发布，确认继续？",
+      "确认正式发布",
+    ))
+  )
+    return;
+  const result = await action("/workflows/" + r.id + "/republish");
+  if (result) ElMessage.success("已提交正式发布任务");
 }
 async function checkChannel(id: number, backfill = false) {
   if (starting.value.has(id)) return;
@@ -302,6 +329,16 @@ async function checkChannel(id: number, backfill = false) {
         >前往设置</el-button
       >
     </div>
+    <AgentHome
+      v-if="tab === 'overview'"
+    :subscriptions="subs"
+    :candidates="candidates"
+    :runs="runs"
+    :reviews="reviews"
+    :config="config"
+    @select="tab = $event"
+    @create="openRule()"
+  />
     <template v-if="tab === 'chat'">
       <div class="desk panel">
         <aside>
@@ -591,6 +628,12 @@ async function checkChannel(id: number, backfill = false) {
             >查看成片</el-button
           >
           <el-button
+            v-if="r.status === 'simulated'"
+            type="primary"
+            @click="republish(r)"
+            >正式发布</el-button
+          >
+          <el-button
             v-if="r.paused || r.status === 'failed'"
             @click="action('/workflows/' + r.id + '/resume')"
             >恢复</el-button
@@ -639,14 +682,20 @@ async function checkChannel(id: number, backfill = false) {
       width="min(720px,94vw)"
       destroy-on-close
     >
-      <el-form label-position="top">
-        <el-form-item label="频道链接"
+      <p class="muted small">带 * 的项目为必填项。</p>
+      <el-form
+        ref="ruleForm"
+        :model="rule"
+        :rules="ruleRules"
+        label-position="top"
+      >
+        <el-form-item label="频道链接" prop="url" required
           ><el-input
             v-model="rule.url"
             :disabled="!!editing"
             placeholder="https://www.youtube.com/@频道名称"
         /></el-form-item>
-        <el-form-item label="AI 选题方向"
+        <el-form-item label="AI 选题方向" prop="topic" required
           ><el-input
             type="textarea"
             v-model="rule.topic"

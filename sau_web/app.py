@@ -13,9 +13,10 @@ import threading
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -39,6 +40,13 @@ from sau_web.logos import register_logo_routes
 
 API = "/api/v2"
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".webm", ".flv", ".wmv"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+@dataclass(frozen=True)
+class ComposeCoverInput:
+    cover_id: str
+    image: UploadFile
 
 
 def create_app(home: Path | None = None, *, start_workers=True):
@@ -550,10 +558,45 @@ def create_app(home: Path | None = None, *, start_workers=True):
         row, path = material_path(material_id)
         return Covers(home).create(material_id, path, body.time)
 
-    @app.get(API + "/materials/{material_id}/covers/{cover_id}")
-    def cover_image(material_id: int, cover_id: str, variant: str = "source"):
+    @app.post(
+        API + "/materials/{material_id}/covers/compose",
+        response_model=schemas.CoverResult,
+    )
+    def compose_cover(
+        material_id: int,
+        cover_id: str = Form(...),
+        image: UploadFile = File(...),
+    ):
+        payload = ComposeCoverInput(cover_id=cover_id, image=image)
         row, path = material_path(material_id)
-        return FileResponse(Covers(home).resolve(material_id, path, cover_id, variant), media_type="image/jpeg")
+        filename = (payload.image.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+        suffix = Path(filename).suffix.lower()
+        if suffix not in IMAGE_EXTENSIONS:
+            error("不支持的图片格式，请上传 JPG、PNG、WEBP 或 BMP 图片")
+        temporary = home / "runtime" / f"cover-upload-{uuid.uuid4().hex}{suffix}"
+        try:
+            with temporary.open("wb") as output:
+                shutil.copyfileobj(payload.image.file, output, length=1024 * 1024)
+            if not temporary.stat().st_size:
+                error("不能上传空图片")
+            return Covers(home).compose(material_id, path, payload.cover_id, temporary)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    @app.get(API + "/materials/{material_id}/covers/{cover_id}")
+    def cover_image(
+        material_id: int,
+        cover_id: str,
+        variant: str = "source",
+        download: bool = False,
+    ):
+        row, path = material_path(material_id)
+        headers = {"Content-Disposition": 'attachment; filename="douyin-cover.jpg"'} if download else None
+        return FileResponse(
+            Covers(home).resolve(material_id, path, cover_id, variant),
+            media_type="image/jpeg",
+            headers=headers,
+        )
 
     @app.post(
         API + "/materials/{material_id}/preview",

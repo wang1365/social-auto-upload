@@ -90,3 +90,88 @@ def test_douyin_dual_covers_pick_two_frames_and_replace_separately(client, tmp_p
             assert overflow["width"] <= overflow["viewport"] + 1, overflow
         finally:
             browser.close()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg required")
+def test_douyin_cover_can_compose_local_image_and_download(client, tmp_path):
+    account(client, 3)
+    source = portrait_clip(tmp_path / "compose-cover.mp4")
+    bottom = tmp_path / "bottom.png"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:size=120x80",
+            "-frames:v",
+            "1",
+            str(bottom),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    with local_server(client.app) as url, sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 1000})
+            page.goto(url + "/publish")
+            with page.expect_file_chooser() as chosen:
+                page.get_by_role("button", name="上传本地视频", exact=True).click()
+            with page.expect_response(
+                lambda r: r.url.endswith("/api/v2/materials") and r.request.method == "POST"
+            ) as imported:
+                chosen.value.set_files(source)
+            assert imported.value.status == 201, imported.value.text()
+            page.get_by_role("button", name="下一步：预处理", exact=True).click()
+            page.get_by_role("button", name="跳过预处理，进入上传", exact=True).click()
+            expect(page.get_by_role("heading", name="设置视频封面", exact=True)).to_be_visible(
+                timeout=15000
+            )
+            page.locator(".account-option").first.locator(".el-checkbox").click()
+            page.get_by_placeholder("为这条视频写一个标题").fill("合成封面测试")
+            with page.expect_response(
+                lambda r: r.url.endswith("/covers") and r.request.method == "POST"
+            ) as selected:
+                page.get_by_role("button", name="使用当前画面作为封面", exact=True).click()
+            assert selected.value.status == 200, selected.value.text()
+
+            with page.expect_file_chooser() as image_choice:
+                page.get_by_role("button", name="上下合成抖音封面", exact=True).click()
+            with page.expect_response(
+                lambda r: r.url.endswith("/covers/compose") and r.request.method == "POST"
+            ) as composed:
+                image_choice.value.set_files(bottom)
+            assert composed.value.status == 200, composed.value.text()
+            link = page.get_by_role("link", name="下载当前封面", exact=True)
+            expect(link).to_be_visible()
+            with page.expect_download() as download_info:
+                link.click()
+            download = download_info.value
+            output = tmp_path / download.suggested_filename
+            download.save_as(output)
+            assert output.read_bytes().startswith(b"\xff\xd8")
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height",
+                    "-of",
+                    "csv=s=x:p=0",
+                    str(output),
+                ],
+                capture_output=True,
+                check=True,
+            )
+            assert probe.stdout.decode().strip() == "900x1200"
+            assert not client.app_store.list(kind="publish")
+        finally:
+            browser.close()
