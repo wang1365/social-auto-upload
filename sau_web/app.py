@@ -21,7 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from sau_web import schemas
+from sau_web import agent_harness, agent_models, schemas
+from sau_web.model_catalog import list_models
 from sau_web.adapters import DRAFT_PLATFORMS, PLATFORMS
 from sau_web.paths import default_home
 from sau_web.runtime import Runtime, configure
@@ -146,7 +147,8 @@ def create_app(home: Path | None = None, *, start_workers=True):
         hints = list(
             dict.fromkeys(
                 labels.get(
-                    str(issue["loc"][-1]), labels.get(str(issue["loc"][1]), "填写内容")
+                    str(issue["loc"][-1]),
+                    labels.get(str(issue["loc"][1]), "填写内容") if len(issue["loc"]) > 1 else "填写内容",
                 )
                 for issue in exc.errors()
             )
@@ -235,6 +237,12 @@ def create_app(home: Path | None = None, *, start_workers=True):
         return data
 
     def resource_guard(conn, resource, resource_id):
+        if conn.execute("""SELECT 1 FROM workflow_runs WHERE status NOT IN
+            ('cancelled','published','simulated','publish_failed','unknown') AND
+            ((?='material' AND ? IN (original,final)) OR
+             (?='account' AND ? IN (SELECT value FROM json_each(recipe,'$.account_ids'))))""",
+            (resource,resource_id,resource,resource_id)).fetchone():
+            raise Conflict("智能运营任务正在使用，请先结束对应任务")
         column = "account_id" if resource == "account" else "material_id"
         query = f"SELECT 1 FROM web_tasks WHERE status IN ('queued','running') AND {column}=?"
         if resource == "material":
@@ -585,65 +593,72 @@ def create_app(home: Path | None = None, *, start_workers=True):
     )
     def publish(body: schemas.PublishBatch):
         with mutation_lock:
-            chosen_accounts = [
-                account(item) for item in dict.fromkeys(body.account_ids)
-            ]
-            if any(row["status"] != 1 for row in chosen_accounts):
-                error("所选账号包含未登录或失效账号，请先登录")
-            if len({item.material_id for item in body.items}) != len(body.items):
-                error("同一批次不能重复选择素材")
-            if any(item.draft_only for item in body.items) and any(
-                row["type"] not in DRAFT_PLATFORMS for row in chosen_accounts
-            ):
-                unsupported = "、".join(
-                    dict.fromkeys(
-                        PLATFORMS[row["type"]]["name"]
-                        for row in chosen_accounts
-                        if row["type"] not in DRAFT_PLATFORMS
-                    )
-                )
-                error(f"暂存草稿暂不支持{unsupported}账号，请取消该账号或关闭暂存")
-            jobs = []
-            for item in body.items:
-                row, path = material_path(item.material_id)
-                if item.cover_id or item.cover_landscape_id:
-                    if item.audio_edit:
-                        error("请先完成配乐处理，再从最终视频选择封面")
-                    if any(selected["type"] == 2 for selected in chosen_accounts):
-                        error("视频号暂不支持自定义封面，请清除封面或取消该账号")
-                for cover_id in (item.cover_id, item.cover_landscape_id):
-                    if cover_id:
-                        Covers(home).resolve(item.material_id, path, cover_id)
-                AudioLibrary(home, store).validate_edit(item.audio_edit.model_dump() if item.audio_edit else None)
-                item_jobs = []
-                for selected in chosen_accounts:
-                    item_jobs.append(
-                        {
-                            **item.model_dump(),
-                            "account_id": selected["id"],
-                            "account_name": selected["userName"],
-                            "platform": selected["type"],
-                            "filename": row["filename"],
-                            "description": item.description
-                            if PLATFORMS[selected["type"]]["description"]
-                            else "",
-                        }
-                    )
-                if item.audio_edit:
-                    jobs.append({"title": item.title, "material_id": item.material_id,
-                        "prepare": {"material_id": item.material_id, "config": None,
-                            "audio_edit": item.audio_edit.model_dump(), "publish_jobs": item_jobs}})
-                else:
-                    jobs.extend(item_jobs)
-            fingerprint = hashlib.sha256(
-                json.dumps(
-                    body.model_dump(exclude={"request_key"}),
-                    sort_keys=True,
-                    ensure_ascii=False,
-                ).encode()
-            ).hexdigest()
+            fingerprint, jobs = prepare_batch(body)
             batch_id = store.create_batch(body.request_key, fingerprint, jobs)
         return store.batch(batch_id)
+
+    def prepare_batch(body):
+        chosen_accounts = [
+            account(item) for item in dict.fromkeys(body.account_ids)
+        ]
+        if any(row["status"] != 1 for row in chosen_accounts):
+            error("所选账号包含未登录或失效账号，请先登录")
+        if len({item.material_id for item in body.items}) != len(body.items):
+            error("同一批次不能重复选择素材")
+        if any(item.draft_only for item in body.items) and any(
+            row["type"] not in DRAFT_PLATFORMS for row in chosen_accounts
+        ):
+            unsupported = "、".join(
+                dict.fromkeys(
+                    PLATFORMS[row["type"]]["name"]
+                    for row in chosen_accounts
+                    if row["type"] not in DRAFT_PLATFORMS
+                )
+            )
+            error(f"暂存草稿暂不支持{unsupported}账号，请取消该账号或关闭暂存")
+        jobs = []
+        for item in body.items:
+            row, path = material_path(item.material_id)
+            if item.cover_id or item.cover_landscape_id:
+                if item.audio_edit:
+                    error("请先完成配乐处理，再从最终视频选择封面")
+                if any(selected["type"] == 2 for selected in chosen_accounts):
+                    error("视频号暂不支持自定义封面，请清除封面或取消该账号")
+            for cover_id in (item.cover_id, item.cover_landscape_id):
+                if cover_id:
+                    Covers(home).resolve(item.material_id, path, cover_id)
+            AudioLibrary(home, store).validate_edit(item.audio_edit.model_dump() if item.audio_edit else None)
+            item_jobs = []
+            for selected in chosen_accounts:
+                item_jobs.append(
+                    {
+                        **item.model_dump(),
+                        "account_id": selected["id"],
+                        "account_name": selected["userName"],
+                        "platform": selected["type"],
+                        "filename": row["filename"],
+                        "description": item.description
+                        if PLATFORMS[selected["type"]]["description"]
+                        else "",
+                    }
+                )
+            if item.audio_edit:
+                jobs.append({"title": item.title, "material_id": item.material_id,
+                    "prepare": {"material_id": item.material_id, "config": None,
+                        "audio_edit": item.audio_edit.model_dump(), "publish_jobs": item_jobs}})
+            else:
+                jobs.extend(item_jobs)
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                body.model_dump(exclude={"request_key"}),
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
+        return fingerprint, jobs
+
+    from sau_web.agent_routes import register_automation
+    register_automation(app, home, store, mutation_lock, prepare_batch, account, runtime)
 
     @app.get(API + "/publish-batches/{batch_id}", response_model=schemas.BatchResult)
     def get_batch(batch_id: str):
@@ -905,14 +920,27 @@ def create_app(home: Path | None = None, *, start_workers=True):
                     return {"id": child["id"]}
             if task["account_id"] and store.busy("account", task["account_id"]):
                 raise Conflict("账号已有任务，请等待执行结束")
-            return queue(
-                task["kind"],
-                task["title"],
-                {**task["payload"], "subtitles": False} if task["kind"] == "download" else task["payload"],
-                account_id=task["account_id"],
-                material_id=task["material_id"],
-                parent_id=task_id,
-            )
+            with store.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if task["kind"] == "agent" or conn.execute(
+                    "SELECT 1 FROM workflow_steps WHERE task=?", (task_id,)
+                ).fetchone():
+                    raise Conflict("请在智能运营中恢复对应任务，避免重复执行")
+                child = store._insert(
+                    conn, task["kind"], task["title"],
+                    {**task["payload"], "subtitles": False} if task["kind"] == "download" else task["payload"],
+                    account_id=task["account_id"], material_id=task["material_id"], parent_id=task_id,
+                )
+                if task["kind"] == "publish":
+                    receipt = conn.execute("""SELECT run,batches FROM publish_reviews
+                        WHERE ? IN (SELECT value FROM json_each(batches))""",(task_id,)).fetchone()
+                    if receipt:
+                        ids = json.loads(receipt["batches"])
+                        ids[ids.index(task_id)] = child
+                        conn.execute("UPDATE publish_reviews SET batches=? WHERE run=?", (json.dumps(ids),receipt["run"]))
+                        conn.execute("UPDATE workflow_runs SET status='publishing' WHERE id=?", (receipt["run"],))
+                        store._event(conn,None,"automation",{})
+                return {"id":child}
 
     @app.post(API + "/tasks/{task_id}/cancel", status_code=204)
     def cancel(task_id: str):
@@ -930,6 +958,10 @@ def create_app(home: Path | None = None, *, start_workers=True):
 
         return {
             **services().SettingsService().get_settings(),
+            "llmProviders": [
+                {"name": preset.name, "baseUrl": preset.base_url, "model": preset.model}
+                for key, preset in agent_models.PRESETS.items() if key != "deepseek_harness"
+            ],
             "defaultVideoProcessing": DEFAULT_VIDEO_PROCESSING_CONFIG,
             "tools": {
                 "ffmpeg": bool(shutil.which("ffmpeg")),
@@ -950,6 +982,19 @@ def create_app(home: Path | None = None, *, start_workers=True):
                 body.translation.model_dump() if body.translation else None,
             )
         )
+
+    @app.post(API + "/settings/models")
+    def available_models(body: agent_models.ModelQuery) -> list[str]:
+        key = "" if body.clear_key else body.api_key
+        if not key and not body.clear_key:
+            if body.scope == "translation":
+                llm = services().configuration()["llm"]
+                if llm["baseUrl"].rstrip("/") == body.base_url:
+                    key = llm["apiKey"]
+            else:
+                with store.connect() as c:
+                    key = agent_harness.saved_model_key(c, body.provider, body.base_url)
+        return list_models(body, key)
 
     @app.post(API + "/settings/translation/test")
     def test_translation():
@@ -996,6 +1041,7 @@ def create_app(home: Path | None = None, *, start_workers=True):
             services().SettingsService().clear_youtube_cookie()
         return Response(status_code=204)
 
+    @app.get(API + "/agent/events")
     @app.get(API + "/events")
     async def events(request: Request, after: int = Query(0, ge=0)):
         try:

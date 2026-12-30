@@ -238,6 +238,14 @@ class Worker:
     async def publish(self):
         from sau_web import adapters
 
+        if self.task["payload"].get("simulation"):
+            self.update(
+                status="succeeded",
+                phase="模拟运行完成，未提交平台",
+                progress=100,
+                result={"simulated": True, "confirmed": False, "attempted": False},
+            )
+            return
         account, material = self.account(), self.material()
         cookie = self.services.safe_relative_file(
             self.services.COOKIE_DIR, account["filePath"]
@@ -481,7 +489,12 @@ class Worker:
         self.record("开始执行任务")
         try:
             kind = self.task["kind"]
-            if kind == "download":
+            if kind == "agent":
+                from sau_web.agent_jobs import work
+                self.update(phase=self.task["title"])
+                result = work(self)
+                self.update(status="succeeded", phase="已完成", progress=100, result=result)
+            elif kind == "download":
                 self.download()
             elif kind == "processing":
                 self.processing()

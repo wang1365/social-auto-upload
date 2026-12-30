@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
   House,
+  MagicStick,
   Promotion,
   FolderOpened,
   Star,
@@ -36,7 +37,10 @@ const route = useRoute();
 const groups = [
   {
     label: "概览",
-    links: [{ path: "/", label: "工作台", icon: House }],
+    links: [
+      { path: "/", label: "工作台", icon: House },
+      { path: "/agent", label: "智能运营", icon: MagicStick },
+    ],
   },
   {
     label: "内容",

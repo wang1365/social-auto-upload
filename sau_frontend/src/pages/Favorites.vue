@@ -634,6 +634,11 @@ function rowCommand(command: string, row: Favorite) {
           ><span class="cell-meta">{{ names[row.source] }}</span></template
         ></el-table-column
       >
+      <el-table-column label="收藏时间" prop="created_at" width="152">
+        <template #default="{ row }">
+          <time class="cell-meta" :datetime="row.created_at">{{ date(row.created_at, true) }}</time>
+        </template>
+      </el-table-column>
       <el-table-column label="状态" width="248"
         ><template #default="{ row }">
           <div class="favorite-state">

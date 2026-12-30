@@ -1101,6 +1101,7 @@ async function assistTitle(action: "translate" | "recommend") {
     <span v-if="activeTab === 'compose'" class="draft-hint"
       ><el-icon><Select /></el-icon>草稿自动保存于本机</span
     >
+    <el-button v-if="draft.items.length" size="small" @click="router.push({path:'/agent',query:{ids:draft.items.map(i=>i.material_id).join(',')}})">交给 AI</el-button>
     <el-button
       v-if="activeTab === 'compose'"
       size="small"

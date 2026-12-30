@@ -81,19 +81,23 @@ export const kindLabels: Record<string, string> = {
   check: "状态检查",
   preview: "视频预览",
   audio_import: "音乐导入",
+  agent: "智能运营",
 };
 export const isActive = (task: Task) =>
   ["queued", "running"].includes(task.status);
 export const retryable = (task: Task) =>
+  task.kind !== "agent" &&
+  !task.payload.automation &&
   ["failed", "interrupted"].includes(task.status) &&
   !task.result.attempted &&
   !task.result.retry_status;
-export const date = (value?: string | null) =>
+export const date = (value?: string | null, withYear = false) =>
   value
     ? new Date(
         value.includes("T") ? value : value.replace(" ", "T") + "Z",
       ).toLocaleString("zh-CN", {
         timeZone: "Asia/Shanghai",
+        year: withYear ? "numeric" : undefined,
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
@@ -206,6 +210,7 @@ function maybeOfferYouTubeCookieRecovery(tasks: Task[]) {
   );
   const failed = tasks.find((task) => {
     if (task.kind !== "download" || task.status !== "failed") return false;
+    if (task.payload.automation) return false;
     if (task.payload.source === "telegram") return false;
     const previousStatus = observedTaskStatuses.get(task.id);
     if (previousStatus !== "queued" && previousStatus !== "running") return false;
@@ -300,6 +305,7 @@ export function connectLive() {
       const value = JSON.parse(event.data);
       cursor = Number(event.lastEventId) || cursor;
       sessionStorage.setItem("sau-event-cursor", String(cursor));
+      if (value.event === "automation") window.dispatchEvent(new Event("sau-automation"));
       if (value.event !== "log") schedule();
     };
   };

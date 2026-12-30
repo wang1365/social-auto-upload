@@ -121,6 +121,7 @@ function publish(rows: Material[]) {
         >已选 <strong>{{ selected.length }}</strong> 条素材</span
       >
       <div>
+        <el-button size="small" @click="router.push({path:'/agent',query:{ids:selected.map(m=>m.id).join(',')}})">交给 AI</el-button>
         <el-button
           :icon="Promotion"
           size="small"

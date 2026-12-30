@@ -1,10 +1,22 @@
 # 拾光分发
 
+本机 Web 工作台已支持[智能运营](./docs/agent.md)，可选阿里云百炼、腾讯云 TokenHub、火山方舟、DeepSeek、OpenAI 或自定义兼容接口，用于频道选题、视频处理和审核发布。
+
 ## 2.0 本机 Web 版本
 
 `2.0` 分支采用全新的中文 Web 工作台与 Python 后端，替换 PySide6 客户端。支持四平台视频发布、逐条文案、素材预览、下载处理和持久化任务。
 
-构建和启动请阅读 [2.0 使用说明](./docs/web-2.0.md)。Windows 构建完成后双击 `start-win.bat`，或运行 `uv run sau-web`。升级会先备份数据库，**不要删除重建原有数据库**。
+构建和启动请阅读 [2.0 使用说明](./docs/web-2.0.md)。Windows 构建完成后双击 `start-win.bat`，或运行 `uv run --no-sync sau-web`。升级会先备份数据库，**不要删除重建原有数据库**。
+
+Git Bash、Linux 或 macOS 在项目根目录运行以下命令。已安装依赖时只需最后一行。
+
+```bash
+uv sync --extra dev --inexact
+npm --prefix sau_frontend ci
+bash start.sh
+```
+
+打开开发页面 `http://127.0.0.1:5173`，在「智能运营 → 助手设置」选择模型供应商。只有选用可选的 DeepSeek Harness 模式时才需要 SDK，可用 `bash start.sh --agent` 补齐依赖并启动。
 
 下方 CLI 和历史版本说明保留供参考；2.0 Web 的能力边界及安装方式以上述文档为准。
 

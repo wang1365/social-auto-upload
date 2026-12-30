@@ -98,15 +98,21 @@ class Runtime:
             self.lock_file.close()
             raise RuntimeError("拾光分发服务已运行，请打开已有窗口")
         self.store.recover()
+        from sau_web.automation import Automation
+        self.automation = Automation(self.home, self.store)
         self.thread = threading.Thread(
             target=self.loop, name="sau-supervisor", daemon=True
         )
         self.thread.start()
 
     def loop(self):
+        next_check = 0
         while not self.stopping.wait(0.5):
             try:
                 self.tick()
+                if time.monotonic() >= next_check:
+                    next_check = time.monotonic() + 2
+                    self.automation.tick()
             except Exception:
                 import logging
 
@@ -162,13 +168,14 @@ class Runtime:
             "check": 2,
             "preview": 1,
             "audio_import": 2,
+            "agent": 2,
         }
         running = [task for _, task, _ in self.processes.values()]
         accounts = {task["account_id"] for task in running if task["account_id"]}
         counts = {
             kind: sum(task["kind"] == kind for task in running) for kind in limits
         }
-        for task in reversed(self.store.list(limit=10000)):
+        for task in self.store.pending():
             kind = task["kind"]
             if task["status"] != "queued" or counts[kind] >= limits[kind]:
                 continue

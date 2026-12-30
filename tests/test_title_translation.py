@@ -25,6 +25,16 @@ def test_translation_defaults_and_key_is_never_returned(client):
     assert not client.get('/api/v2/settings').json()['llm']['apiKeyConfigured']
 
 
+def test_translation_provider_change_drops_previous_key(client):
+    configure(client)
+    providers = client.get('/api/v2/settings').json()['llmProviders']
+    assert len(providers) >= 6 and not any("anthropic" in p["baseUrl"] for p in providers)
+    result = client.put('/api/v2/settings', json={'llm': {
+        'baseUrl': providers[0]['baseUrl'], 'model': providers[0]['model'],
+    }})
+    assert result.is_success and not result.json()['llm']['apiKeyConfigured']
+
+
 def test_unconfigured_translation_keeps_original_without_network(client):
     with patch('sau_core.title_translation.requests.Session') as session:
         assert translate_title_to_zh('A day in Tokyo') == ''

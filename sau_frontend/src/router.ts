@@ -4,6 +4,11 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: "/agent",
+      name: "智能运营",
+      component: () => import("./pages/Agent.vue"),
+    },
+    {
       path: "/",
       name: "工作台",
       component: () => import("./pages/Dashboard.vue"),

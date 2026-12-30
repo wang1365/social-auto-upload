@@ -14,6 +14,7 @@ import { processingGroups as groups } from "../processing-options";
 import WatermarkOptions from "../components/WatermarkOptions.vue";
 import LogoOptions from "../components/LogoOptions.vue";
 import TrimOptions from "../components/TrimOptions.vue";
+import ModelPicker from "../components/ModelPicker.vue";
 import "../processing-layout.css";
 interface Settings {
   downloadProxy: string;
@@ -24,6 +25,7 @@ interface Settings {
   publishTopicPresets: Record<string, string[]>;
   tools: Record<string, boolean>;
   llm: { baseUrl: string; model: string; apiKeyConfigured: boolean };
+  llmProviders: { name: string; baseUrl: string; model: string }[];
   translation: { autoTranslateTitle: boolean };
 }
 const settings = ref<Settings>({
@@ -34,6 +36,7 @@ const settings = ref<Settings>({
   defaultVideoProcessing: {},
   publishTopicPresets: {},
   tools: {},
+  llmProviders: [],
   llm: {
     baseUrl: "https://api.openai.com/v1",
     model: "",
@@ -44,12 +47,33 @@ const settings = ref<Settings>({
 const apiKey = ref("");
 const clearApiKey = ref(false);
 const testingTranslation = ref(false);
+const savedBase = ref("");
+const translationBase = computed(() => settings.value.llm.baseUrl.trim().replace(/\/+$/, ""));
+const translationProvider = computed(() =>
+  settings.value.llmProviders.find((p) => p.baseUrl === translationBase.value)?.name ??
+  settings.value.llmProviders.find((p) => !p.baseUrl)?.name,
+);
+const hasTranslationKey = computed(() =>
+  settings.value.llm.apiKeyConfigured && translationBase.value === savedBase.value,
+);
+function resetTranslationKey() {
+  apiKey.value = "";
+  clearApiKey.value = false;
+}
+function useTranslationProvider(name: string) {
+  const preset = settings.value.llmProviders.find((p) => p.name === name);
+  if (!preset) return;
+  resetTranslationKey();
+  settings.value.llm.baseUrl = preset.baseUrl;
+  settings.value.llm.model = preset.model;
+}
 /* 阿里云百炼 Qwen-MT 只能翻译，地址与模型一起填好，省得记 compatible-mode 路径 */
 const DASHSCOPE_COMPATIBLE_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1";
 const translationOnlyModel = computed(() =>
   settings.value.llm.model.trim().toLowerCase().startsWith("qwen-mt"),
 );
 function useQwenMtPreset() {
+  if (translationBase.value !== DASHSCOPE_COMPATIBLE_BASE) resetTranslationKey();
   settings.value.llm.baseUrl = DASHSCOPE_COMPATIBLE_BASE;
   settings.value.llm.model = "qwen-mt-flash";
   ElMessage.info("已填入百炼兼容地址与 qwen-mt-flash，保存并填写百炼 API 密钥后即可翻译");
@@ -110,6 +134,7 @@ const dirty = computed(() => loaded.value && original.value !== snapshot());
 async function load() {
   const result = await api<Settings>("/settings");
   settings.value = result;
+  savedBase.value = translationBase.value;
   apiKey.value = "";
   clearApiKey.value = false;
   loaded.value = true;
@@ -374,19 +399,30 @@ async function clearCookie() {
         <div class="section-heading">
           <div>
             <h2>大模型与翻译</h2>
+            <router-link to="/agent?tab=settings">配置智能运营助手的模型供应商</router-link>
             <span class="muted small"
               >下载标题自动转为中文，保留原始标题供查看</span
             >
           </div>
         </div>
         <el-form label-position="top" class="settings-form">
+          <el-form-item label="模型供应商">
+            <el-select :model-value="translationProvider" @change="useTranslationProvider">
+              <el-option v-for="p in settings.llmProviders" :key="p.name" :label="p.name" :value="p.name" />
+            </el-select>
+            <p class="field-hint">选择供应商可填入默认地址和模型。翻译与智能运营分别保存配置。</p>
+          </el-form-item>
           <el-form-item label="API 地址"
             ><el-input
               v-model="settings.llm.baseUrl"
+              @input="resetTranslationKey"
               placeholder="https://api.openai.com/v1"
             />
+            <p v-if="settings.llm.apiKeyConfigured && !hasTranslationKey" class="field-hint">
+              地址已更改，保存后原密钥会被移除。如需认证，请重新输入。
+            </p>
             <p class="field-hint">
-              填写包含 /v1 的基础地址，支持兼容 OpenAI Chat Completions
+              填写基础地址，系统会追加 /chat/completions。支持兼容 OpenAI Chat Completions
               的服务与本地模型。百炼翻译模型填
               <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>。
             </p>
@@ -394,9 +430,31 @@ async function clearCookie() {
               >填入阿里云百炼 Qwen-MT 地址</el-button
             ></el-form-item
           >
-          <el-form-item label="模型名称"
+          <el-form-item label="API 密钥"
             ><el-input
+              v-model="apiKey"
+              :disabled="clearApiKey"
+              type="password"
+              show-password
+              autocomplete="new-password"
+              :placeholder="
+                hasTranslationKey
+                  ? '已保存，留空保留原密钥'
+                  : '本地模型无需密钥时可留空'
+              "
+            /><el-checkbox
+              v-if="hasTranslationKey"
+              v-model="clearApiKey"
+              >清除已保存的密钥</el-checkbox
+            ></el-form-item
+          >
+          <el-form-item label="模型名称"
+            ><ModelPicker
               v-model="settings.llm.model"
+              scope="translation"
+              :base-url="settings.llm.baseUrl"
+              :api-key="apiKey"
+              :clear-key="clearApiKey"
               placeholder="填写服务商提供的模型名称"
             />
             <el-tag
@@ -413,23 +471,6 @@ async function clearCookie() {
               最快；只做单轮翻译，需要推荐标题时请换用
               <code>qwen-plus</code> 等通用模型。
             </p></el-form-item
-          >
-          <el-form-item label="API 密钥"
-            ><el-input
-              v-model="apiKey"
-              type="password"
-              show-password
-              autocomplete="new-password"
-              :placeholder="
-                settings.llm.apiKeyConfigured
-                  ? '已保存，留空保留原密钥'
-                  : '本地模型无需密钥时可留空'
-              "
-            /><el-checkbox
-              v-if="settings.llm.apiKeyConfigured"
-              v-model="clearApiKey"
-              >清除已保存的密钥</el-checkbox
-            ></el-form-item
           >
           <el-form-item label="自动翻译视频标题"
             ><el-switch v-model="settings.translation.autoTranslateTitle" />

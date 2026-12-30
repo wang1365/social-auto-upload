@@ -71,6 +71,8 @@ def save_configuration(llm=None, translation=None):
             updated["apiKey"] = ""
         elif llm.get("apiKey"):
             updated["apiKey"] = llm["apiKey"].strip()
+        elif base != current["llm"]["baseUrl"].rstrip("/"):
+            updated["apiKey"] = ""
         set_system_setting("llm_config", json.dumps(updated, ensure_ascii=False))
     if translation is not None:
         set_system_setting("title_translation_config", json.dumps({

@@ -44,6 +44,8 @@ def test_select_watermark_region_preview_and_process_without_publishing(client, 
             expect(page).to_have_url(url + "/processing?material=" + str(response.json()[0]["id"]) + "&mode=process")
             dialog = page.get_by_role("region", name="处理参数", exact=True)
             dialog.get_by_role("switch", name="去水印", exact=True).locator("..").click()
+            parameters = dialog
+            dialog = page.get_by_role("dialog", name="去水印设置", exact=True)
             expect(dialog.locator(".watermark-box")).to_have_count(1)
             for name, value in [("距左", "73"), ("距上", "8"), ("宽度", "20"), ("高度", "15")]:
                 field = dialog.get_by_role("spinbutton", name=f"水印区域 1 {name}", exact=True)
@@ -71,6 +73,8 @@ def test_select_watermark_region_preview_and_process_without_publishing(client, 
             canvas.scroll_into_view_if_needed()
             page.screenshot(path=str(output / "watermark-regions.png"), full_page=True, animations="disabled")
             # Isolate watermark repair so the preview and final output are easy to compare.
+            dialog.get_by_role("button", name="完成", exact=True).click()
+            dialog = parameters
             for label in ["片头与片尾裁剪", "轻微变速", "画面裁剪", "粉色滤镜", "随机抽帧", "边缘保护", "扫光效果"]:
                 switch = dialog.get_by_role("switch", name=label, exact=True)
                 if switch.get_attribute("aria-checked") == "true":
@@ -105,6 +109,7 @@ def test_select_watermark_region_preview_and_process_without_publishing(client, 
             page.get_by_role("button", name="视频处理", exact=True).click()
             page.get_by_role("switch", name="去水印", exact=True).locator("..").click()
             expect(page.locator(".watermark-box")).to_have_count(1)
+            page.get_by_role("dialog", name="去水印设置", exact=True).get_by_role("button", name="完成", exact=True).click()
             with page.expect_response(lambda r: r.url.endswith("/api/v2/settings") and r.request.method == "PUT") as saved:
                 page.get_by_role("button", name="保存设置", exact=True).click()
             assert saved.value.status == 200
@@ -136,7 +141,7 @@ def test_fullscreen_portrait_selection_apply_cancel_and_resize(client, tmp_path)
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(url + "/processing?material=" + str(response.json()[0]["id"]))
             page.get_by_role("switch", name="去水印", exact=True).locator("..").click()
-            options = page.locator(".watermark-options")
+            options = page.get_by_role("dialog", name="去水印设置", exact=True)
             expect(options.locator("video")).to_have_js_property("videoWidth", 360)
             # Open at the current frame; modal edits remain separate until confirmed.
             options.locator("video").evaluate("v => { v.currentTime = 0.5; }")

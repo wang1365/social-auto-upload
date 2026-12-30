@@ -118,6 +118,12 @@ def ensure_runtime_schema() -> None:
             )
             """
         )
+        cursor.execute("PRAGMA table_info(user_info)")
+        account_columns = {row["name"] for row in cursor.fetchall()}
+        if "automation_enabled" not in account_columns:
+            cursor.execute(
+                "ALTER TABLE user_info ADD COLUMN automation_enabled INTEGER NOT NULL DEFAULT 0"
+            )
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS file_records (

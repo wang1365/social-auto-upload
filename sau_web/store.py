@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone
 from contextlib import contextmanager, closing
@@ -150,6 +151,71 @@ class Store:
                     PRAGMA user_version=7;
                     COMMIT;
                 """)
+            if version < 8:
+                if version >= 7:
+                    backup = self.database.with_name(f"database.pre-v8.{uuid.uuid4().hex[:8]}.db")
+                    with closing(sqlite3.connect(backup)) as destination:
+                        conn.backup(destination)
+                conn.executescript("""
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS agent_preferences(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS agent_calls(day TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS calls_per_day ON agent_calls(day);
+                    CREATE TABLE IF NOT EXISTS agent_sessions(id TEXT PRIMARY KEY, messages TEXT NOT NULL, updated_at TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS processing_templates(name TEXT PRIMARY KEY, recipe TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS channel_subscriptions(
+                        id INTEGER PRIMARY KEY, url TEXT UNIQUE NOT NULL, config TEXT NOT NULL,
+                        enabled INTEGER DEFAULT 1, next_scan REAL DEFAULT 0, task TEXT,
+                        cursor TEXT, error TEXT, checked TEXT, regions TEXT);
+                    CREATE TABLE IF NOT EXISTS video_candidates(
+                        id INTEGER PRIMARY KEY, subscription INTEGER NOT NULL, url TEXT UNIQUE NOT NULL,
+                        title TEXT, description TEXT, duration REAL, score INTEGER, reason TEXT,
+                        status TEXT NOT NULL, task TEXT, created_at TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS candidate_state ON video_candidates(status, subscription);
+                    CREATE TABLE IF NOT EXISTS workflow_runs(
+                        id INTEGER PRIMARY KEY, url TEXT, title TEXT NOT NULL, recipe TEXT NOT NULL,
+                        subscription INTEGER, original INTEGER, final INTEGER, regions TEXT,
+                        status TEXT NOT NULL, task TEXT, error TEXT, version INTEGER DEFAULT 1,
+                        paused INTEGER DEFAULT 0, created_at TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS workflow_url ON workflow_runs(url);
+                    CREATE TABLE IF NOT EXISTS workflow_steps(
+                        run INTEGER NOT NULL, task TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS publish_reviews(
+                        run INTEGER PRIMARY KEY, copies TEXT NOT NULL, approved TEXT, batches TEXT);
+                    PRAGMA user_version=8;
+                    COMMIT;
+                """)
+            if version < 9:
+                # Keep the public schema version at 8 for existing clients while
+                # applying the additive columns idempotently.
+                tables = {
+                    "agent_calls": {
+                        "input_tokens": "INTEGER NOT NULL DEFAULT 0",
+                        "output_tokens": "INTEGER NOT NULL DEFAULT 0",
+                        "provider": "TEXT NOT NULL DEFAULT ''",
+                        "model": "TEXT NOT NULL DEFAULT ''",
+                        "created_at": "TEXT",
+                        "purpose": "TEXT NOT NULL DEFAULT ''",
+                        "elapsed_ms": "INTEGER NOT NULL DEFAULT 0",
+                        "estimated_cost": "REAL NOT NULL DEFAULT 0",
+                        "status": "TEXT NOT NULL DEFAULT 'ok'",
+                    },
+                    "workflow_runs": {
+                        "schedule_at": "REAL",
+                        "approved_at": "TEXT",
+                        "simulation": "INTEGER NOT NULL DEFAULT 1",
+                    },
+                }
+                for table, additions in tables.items():
+                    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                    for column, definition in additions.items():
+                        if column not in existing:
+                            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+            # Include existing v8 installations. Channel URLs are immutable and unique.
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_tasks'").fetchone():
+                conn.execute("""CREATE INDEX IF NOT EXISTS subscription_scan_history
+                    ON web_tasks(json_extract(payload,'$.config.url'), created_at DESC)
+                    WHERE kind='agent' AND json_extract(payload,'$.op')='scan'""")
 
     @staticmethod
     def decode(row):
@@ -213,6 +279,20 @@ class Store:
         with self.connect() as conn:
             return [self.decode(row) for row in conn.execute(query, (*args, limit))]
 
+    def pending(self):
+        # Completed scans can hold hundreds of URLs. Do not decode the entire
+        # task history on every half-second supervisor tick.
+        with self.connect() as conn:
+            tasks = [self.decode(row) for row in conn.execute(
+                "SELECT * FROM web_tasks WHERE status='queued' ORDER BY created_at,id"
+            )]
+        current = time.time()
+        return [
+            task for task in tasks
+            if task["kind"] != "publish"
+            or float(task["payload"].get("schedule_at") or 0) <= current
+        ]
+
     def _insert(
         self,
         conn,
@@ -248,33 +328,36 @@ class Store:
     def create_batch(self, key, fingerprint, jobs):
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                "SELECT * FROM web_batches WHERE request_key=?", (key,)
-            ).fetchone()
-            if row:
-                if row["fingerprint"] != fingerprint:
-                    raise Conflict("同一提交标识不能用于不同的发布内容")
-                return row["id"]
-            batch_id = uuid.uuid4().hex
-            conn.execute(
-                "INSERT INTO web_batches VALUES(?,?,?,?)",
-                (batch_id, key, fingerprint, now()),
+            return self.insert_batch(conn, key, fingerprint, jobs)
+
+    def insert_batch(self, conn, key, fingerprint, jobs):
+        row = conn.execute(
+            "SELECT * FROM web_batches WHERE request_key=?", (key,)
+        ).fetchone()
+        if row:
+            if row["fingerprint"] != fingerprint:
+                raise Conflict("同一提交标识不能用于不同的发布内容")
+            return row["id"]
+        batch_id = uuid.uuid4().hex
+        conn.execute(
+            "INSERT INTO web_batches VALUES(?,?,?,?)",
+            (batch_id, key, fingerprint, now()),
+        )
+        for job in jobs:
+            if job.get("prepare"):
+                self._insert(conn, "processing", job["title"], job["prepare"],
+                    parent_id=batch_id, material_id=job["material_id"])
+                continue
+            self._insert(
+                conn,
+                "publish",
+                job["title"],
+                job,
+                parent_id=batch_id,
+                account_id=job["account_id"],
+                material_id=job["material_id"],
             )
-            for job in jobs:
-                if job.get("prepare"):
-                    self._insert(conn, "processing", job["title"], job["prepare"],
-                        parent_id=batch_id, material_id=job["material_id"])
-                    continue
-                self._insert(
-                    conn,
-                    "publish",
-                    job["title"],
-                    job,
-                    parent_id=batch_id,
-                    account_id=job["account_id"],
-                    material_id=job["material_id"],
-                )
-            return batch_id
+        return batch_id
 
     def create_youtube_download(self, key, fingerprint, payload):
         return self.create_link_download(key, fingerprint, payload)
@@ -519,6 +602,13 @@ class Store:
                 raise KeyError("任务不存在")
             if row["status"] in ACTIVE:
                 raise Conflict("请等待任务结束后再删除记录")
+            if conn.execute("""SELECT 1 FROM workflow_runs WHERE task=?
+                    UNION ALL SELECT 1 FROM channel_subscriptions WHERE task=?
+                    UNION ALL SELECT 1 FROM video_candidates WHERE task=? AND status='scoring'
+                    UNION ALL SELECT 1 FROM publish_reviews p JOIN workflow_runs w ON w.id=p.run
+                    WHERE w.status='publishing' AND ? IN (SELECT value FROM json_each(p.batches))""",
+                    (task_id,)*4).fetchone():
+                raise Conflict("智能运营正在使用该任务，请稍后再删除")
             from sau_web.favorites import remember_task
             remember_task(conn, self.decode(row))
             conn.execute("DELETE FROM web_events WHERE task_id=?", (task_id,))

@@ -2,7 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Kind = Literal["publish", "download", "processing", "login", "check", "preview", "audio_import"]
+Kind = Literal["publish", "download", "processing", "login", "check", "preview", "audio_import", "agent"]
 Status = Literal[
     "queued", "running", "succeeded", "failed", "cancelled", "interrupted", "unknown"
 ]
@@ -357,6 +357,7 @@ class Account(BaseModel):
     status: int
     platform: str
     tags: list[str] = Field(default_factory=list)
+    automation_enabled: bool = False
 
 
 class Material(BaseModel):

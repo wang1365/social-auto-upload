@@ -10,18 +10,18 @@
 # 不覆盖已有 conf.py；首次安装时从示例复制
 if (-not (Test-Path conf.py)) { Copy-Item conf.example.py conf.py }
 powershell -ExecutionPolicy Bypass -File tools/build_web.ps1
-uv run patchright install chromium
-uv run playwright install chromium
+uv run --no-sync patchright install chromium
+uv run --no-sync playwright install chromium
 ```
 
 构建完成后双击 `start-win.bat`，或执行：
 
 ```powershell
-uv run sau-web
+uv run --no-sync sau-web
 # 不自动打开浏览器
-uv run sau-web --no-browser
+uv run --no-sync sau-web --no-browser
 # 自定义端口与独立数据目录
-uv run sau-web --port 8766 --home D:\ShiguangData
+uv run --no-sync sau-web --port 8766 --home D:\ShiguangData
 ```
 
 默认地址为 `http://127.0.0.1:8765`，仅支持本机访问。已有同端口实例时打开已有界面；端口被其他程序占用时明确报错。
@@ -59,7 +59,7 @@ uv run sau-web --port 8766 --home D:\ShiguangData
 
 发布中心支持按本次提交选择画面预处理和背景音乐。两项都关闭时使用原视频进入上传步骤；只开启配乐时保留画面、合成音轨；两项都开启时先处理画面再按成片时长加入音乐。每条视频加工一次，多账号共用成品。加工失败不发布原片，原文件始终保留。
 
-预处理参数中提供“去水印”，默认关闭，适用于固定位置的 Logo 或文字。启用后可添加最多 8 个修复区域，使用四角预设并按原画面的百分比调整距左、距上、宽度和高度。本地素材点击“在画面上框选”进入全屏编辑弹窗，原视频按可用空间等比放大，可调整播放位置、拖动添加区域，并在侧栏微调或删除；确认后应用本次修改，取消则保留原区域。支持生成前 10 秒的预处理效果预览；在线链接未下载时先配置区域，下载后按相同比例处理。区域修复在画面裁剪和缩放之前执行，使用周边像素填补水印，复杂背景可能留下痕迹，不提供自动识别或移动水印跟踪。设置页可保存默认参数，每次发布、下载及素材处理均可独立调整，生成新素材并保留原文件。
+预处理参数中提供“去水印”，默认关闭，适用于固定位置的 Logo 或文字。启用后可添加最多 8 个修复区域，使用四角预设并按原画面的百分比调整距左、距上、宽度和高度。本地素材点击“在画面上框选”进入全屏编辑弹窗，原视频按可用空间等比放大，可调整播放位置、拖动添加区域，并在侧栏微调或删除；确认后应用本次修改，取消则保留原区域。支持生成前 10 秒的预处理效果预览；在线链接未下载时先配置区域，下载后按相同比例处理。区域修复在画面裁剪和缩放之前执行，使用周边像素填补水印，复杂背景可能留下痕迹，普通预处理需手动指定区域。智能运营另提供固定水印检测，暂不支持移动水印跟踪。设置页可保存默认参数，每次发布、下载及素材处理均可独立调整，生成新素材并保留原文件。
 
 背景音乐默认混合原声，原声 100%、音乐 20%，循环补足成片时长，淡入淡出各 1 秒。可切换替换原声、调整音量和音乐起点、关闭循环或淡变。音乐播完不缩短视频；本地视频支持生成前 20 秒成片试听。视频尚未下载时仅试听音乐，下载后可从素材库处理并试听。需注意“混合原声”只是叠加，原片里的背景音乐仍在音轨里；如果原片音乐本身有版权风险（上传抖音后被静音），应改用“替换原声”整轨换成无版权音乐，本版本不提供人声与伴奏分离。
 
@@ -71,7 +71,7 @@ QQ 音乐：在 Chrome / Edge 同一个人资料中登录 QQ 音乐网页，更�
 
 助手使用浏览器 Cookie API 读取当前浏览器个人资料中的 YouTube / Google 凭据，QQ 音乐导入另按用户选择读取必要凭据；只响应本机设置页中用户触发的导入操作，凭据保存在本机。导入时会校验浏览器中存在有效的 YouTube 登录会话（`LOGIN_INFO` 与 SID 类 Cookie）；若浏览器里的 YouTube 登录已过期，需先在同一浏览器打开 youtube.com 刷新登录态再导入。导入失败、没有登录凭据、会话不完整或格式无效时，保留原有凭据。凭据不通过日志或 API 响应返回；导入后用于后续下载，下载期间的 Cookie 轮换只写入任务临时副本，不会覆盖已保存的凭据；Cookie 是否被平台接受仍由平台判断。浏览器助手随源码和 wheel 一起提供，下载接口位于 `/api/v2/settings/browser-helper.zip`，受本机会话保护。
 
-设置 → 大模型与翻译支持兼容 OpenAI Chat Completions 的服务（含本地模型）：填写基础 API 地址（例如含 `/v1` 的地址）、模型名称及 API 密钥，保存后可测试翻译。密钥只保存在本机设置中，接口不返回密钥，密码框留空表示保留旧密钥，也可明确清除。配置自己的模型后，视频标题会发送到该服务；本地模型可不填密钥。
+「设置 → 大模型与翻译」提供百炼、腾讯云 TokenHub、火山方舟、DeepSeek、OpenAI 和自定义兼容服务预设。核对基础 API 地址和密钥后，点「查询模型」获取供应商列表，输入关键词即可筛选。服务未提供兼容的 `GET /models` 接口时，可直接填入模型名称。保存后可测试翻译。配置后视频标题会发送到该服务，本地模型可不填密钥。密钥保存在本机，接口不返回密钥。同一地址下密码框留空会保留旧密钥，修改地址后需重新输入密钥。助手模型在「智能运营 → 助手设置」独立配置。
 
 翻译文字可选用阿里云百炼的翻译专用模型 `qwen-mt-plus`（质量最好）、`qwen-mt-flash`（通用首选）或 `qwen-mt-lite`（最快），API 地址填 `https://dashscope.aliyuncs.com/compatible-mode/v1`，设置页有一键填入地址的按钮。这类模型只接受单轮翻译：请求里只有一条用户消息，语种通过 `translation_options` 传（源语种自动识别、目标语种简体中文），因此不再发送系统提示词和采样参数；模型名以 `qwen-mt` 开头即按此协议调用，其他模型仍走原来的对话协议。翻译专用模型不能生成推荐标题，页面会提示改用 `qwen-plus` 等通用模型。
 
@@ -124,21 +124,33 @@ QQ 音乐：在 Chrome / Edge 同一个人资料中登录 QQ 音乐网页，更�
 Logo 及元信息保存在运行目录的 `logoFile/`，请与视频、数据库一起备份。每次保存会生成独立的 PNG 版本，任务只记录版本标识和位置参数；编辑或删除管理列表不会改变已提交任务、全局已保存配置或历史任务重试使用的图片。为此旧版本文件会保留，删除列表项不清理这些文件。无需升级数据库结构。
 
 ```powershell
-uv sync --extra dev
-uv run python tools/export_web_api.py
+uv sync --extra dev --inexact
+uv run --no-sync python tools/export_web_api.py
 npm.cmd --prefix sau_frontend ci
 npm.cmd --prefix sau_frontend run api:types
 npm.cmd --prefix sau_frontend run build
-uv run pytest -q
+uv run --no-sync pytest -q
 npm.cmd --prefix sau_frontend test
 ```
 
-开发时可分别启动 `uv run sau-web --no-browser` 和 `npm.cmd --prefix sau_frontend run dev`。Vite 代理 `/api` 到本机 8765 端口。
+开发时可分别启动 `uv run --no-sync sau-web --no-browser` 和 `npm.cmd --prefix sau_frontend run dev`。Vite 代理 `/api` 到本机 8765 端口。
 
-Linux / macOS 和 Windows Git Bash 均可在项目目录执行 `./start.sh`（或 `bash start.sh`），同时启动后端 `http://127.0.0.1:8765` 和前端开发页面 `http://127.0.0.1:5173`。首次运行前执行 `uv sync --extra dev`、`npm --prefix sau_frontend ci`，Linux / macOS 还需安装 `lsof`（Debian / Ubuntu：`sudo apt-get install lsof`）。Windows Git Bash 自动使用 `.venv/Scripts/python.exe` 和 Windows 原生进程管理，无需 `lsof`；Linux / macOS 使用 `.venv/bin/python`。脚本会先检查依赖，再停止本项目旧的前后端进程，然后重新启动（Linux / macOS 优先正常结束、超时后强制停止；Windows 按进程树结束）；其他程序占用端口时会提示并退出。进程记录和日志位于 `runtime/start-web/`，前后端分别写入 `backend.log`、`frontend.log`。脚本保持前台运行，按 Ctrl+C 同时关闭前后端；任一服务启动失败或退出时会清理另一服务。重启会中断正在执行的任务，发布任务的恢复规则见上方“任务行为”。
+### Git Bash 和 Linux 启动
+
+```bash
+# 首次安装
+uv sync --extra dev --inexact
+npm --prefix sau_frontend ci
+# 日常启动
+bash start.sh
+```
+
+在「智能运营 → 助手设置」可选择百炼、腾讯云、火山方舟、DeepSeek、OpenAI 和自定义兼容接口。仅使用可选的 DeepSeek Harness 时，改用 `bash start.sh --agent` 即可在缺少 SDK 时补齐依赖并启动，详见[智能运营](./agent.md)。
+
+Linux / macOS 和 Windows Git Bash 均可在项目目录执行 `./start.sh`（或 `bash start.sh`），同时启动后端 `http://127.0.0.1:8765` 和前端开发页面 `http://127.0.0.1:5173`。Linux / macOS 还需安装 `lsof`（Debian / Ubuntu：`sudo apt-get install lsof`）。Windows Git Bash 自动使用 `.venv/Scripts/python.exe` 和 Windows 原生进程管理，无需 `lsof`；Linux / macOS 使用 `.venv/bin/python`。脚本会先检查依赖，再停止本项目旧的前后端进程，然后重新启动（Linux / macOS 优先正常结束、超时后强制停止；Windows 按进程树结束）；其他程序占用端口时会提示并退出。进程记录和日志位于 `runtime/start-web/`，前后端分别写入 `backend.log`、`frontend.log`。脚本保持前台运行，按 Ctrl+C 同时关闭前后端；任一服务启动失败或退出时会清理另一服务。重启会中断正在执行的任务，发布任务的恢复规则见上方“任务行为”。
 
 Python 代码位于 `sau_web/`，前端位于 `sau_frontend/`，核心媒体与平台能力位于 `sau_core/`、`uploader/`。接口统一使用 `/api/v2`，前端类型从 OpenAPI 生成。构建产物不入库，由构建脚本生成后打入 wheel。
 
 自动化验证使用临时运行目录和模拟平台，不使用真实账号，不发布真实内容。真实四平台扫码、人工验证、平台改版及实际视频发布需要单独联调。
 
-浏览器助手集成测试会用 Playwright Chromium 加载真实扩展、注入虚构 Cookie，并阻止外部站点请求。运行前通过 `uv run playwright install chromium` 安装对应 Chromium；已有 Chrome for Testing 时，可用环境变量 `SAU_TEST_CHROMIUM_PATH` 指定其可执行文件。日常运行与助手安装支持 Chrome / Edge，无需该测试环境变量。
+浏览器助手集成测试会用 Playwright Chromium 加载真实扩展、注入虚构 Cookie，并阻止外部站点请求。运行前通过 `uv run --no-sync playwright install chromium` 安装对应 Chromium；已有 Chrome for Testing 时，可用环境变量 `SAU_TEST_CHROMIUM_PATH` 指定其可执行文件。日常运行与助手安装支持 Chrome / Edge，无需该测试环境变量。

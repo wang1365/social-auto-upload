@@ -75,15 +75,16 @@ else echo "python -m sau_web.launcher --home $SAU_MOCK_ROOT"; fi
     return root
 
 
-def run_launcher(root):
+def run_launcher(root, *args):
     command = '''fixture_root="$1"
 if command -v cygpath >/dev/null 2>&1; then fixture_root="$(cygpath -u "$fixture_root")"; fi
 export SAU_MOCK_ROOT="$fixture_root"
 export PATH="$fixture_root/bin:$PATH"
 export BASH_ENV="$fixture_root/mock-env"
-exec bash "$fixture_root/start.sh"
+shift
+exec bash "$fixture_root/start.sh" "$@"
 '''
-    return subprocess.run([BASH, "--noprofile", "--norc", "-c", command, "test-start", str(root)],
+    return subprocess.run([BASH, "--noprofile", "--norc", "-c", command, "test-start", str(root), *args],
                           env={**os.environ, "BASH_ENV": ""}, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=20)
 
@@ -134,4 +135,32 @@ printf '%s\\n' "$@" > "$SAU_MOCK_ROOT/windows-command"
     assert result.returncode == 0, result.stdout + result.stderr
     command = (launcher / "windows-command").read_text()
     assert "tools/start_web_windows.py" in command
+    assert not (launcher / "events").exists()
+
+
+def test_git_bash_agent_installs_only_missing_sdk(launcher):
+    write_script(launcher / "bin/uname", "#!/usr/bin/env bash\necho MINGW64_NT-10.0\n")
+    write_script(launcher / ".venv/Scripts/python.exe", '''#!/usr/bin/env bash
+if [[ "$1" == -c ]]; then
+    [[ -f "$SAU_MOCK_ROOT/installed" ]]; exit $?
+fi
+echo started >> "$SAU_MOCK_ROOT/events"
+''')
+    write_script(launcher / "bin/uv", '''#!/usr/bin/env bash
+echo "$*" >> "$SAU_MOCK_ROOT/events"
+touch "$SAU_MOCK_ROOT/installed"
+''')
+    for _ in range(2):
+        result = run_launcher(launcher, "--agent")
+        assert result.returncode == 0, result.stderr
+    assert (launcher / "events").read_text().splitlines() == [
+        "sync --extra dev --extra agent --inexact", "started", "started",
+    ]
+
+
+def test_agent_setup_failure_preserves_running_processes(launcher):
+    write_script(launcher / ".venv/bin/python", "#!/usr/bin/env bash\nexit 1\n")
+    write_script(launcher / "bin/uv", "#!/usr/bin/env bash\nexit 17\n")
+    assert run_launcher(launcher, "--agent").returncode == 17
+    assert (launcher / "old-alive").exists()
     assert not (launcher / "events").exists()

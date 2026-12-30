@@ -138,6 +138,7 @@ function restoreConfig() {
       <p>去水印、添加 Logo、调整画面与配乐，处理后生成新视频。</p>
     </div>
     <div class="heading-actions">
+      <el-button v-if="selected" @click="router.push({path:'/agent',query:{ids:selected.id}})">交给 AI</el-button>
       <el-button
         :icon="Upload"
         :loading="importing"

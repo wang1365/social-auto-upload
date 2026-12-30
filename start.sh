@@ -14,16 +14,28 @@ cd "$SAU_ROOT"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     SAU_PYTHON="$SAU_ROOT/.venv/Scripts/python.exe"
-    if [[ ! -f "$SAU_PYTHON" ]]; then
-      echo "未找到 .venv/Scripts/python.exe，请先执行：uv sync --extra dev" >&2
-      exit 1
-    fi
-    exec "$SAU_PYTHON" -u "$SAU_ROOT/tools/start_web_windows.py" "$SAU_ROOT"
     ;;
 esac
+
+# Chat Completions works with the base dependencies. Only Harness needs the SDK.
+if [[ $# -eq 1 && "$1" == --agent ]]; then
+  if [[ ! -x "$SAU_PYTHON" ]] || ! "$SAU_PYTHON" -c 'from sau_web.agent_harness import installed; raise SystemExit(not installed())'; then
+    if ! command -v uv >/dev/null 2>&1; then
+      echo "安装 Harness SDK 需要 uv。其他供应商可直接运行 bash start.sh。" >&2
+      exit 1
+    fi
+    uv sync --extra dev --extra agent --inexact
+  fi
+elif [[ $# -ne 0 ]]; then
+  echo "用法：bash start.sh [--agent]（--agent 可选安装 DeepSeek Harness SDK）" >&2
+  exit 2
+fi
 if [[ ! -x "$SAU_PYTHON" ]]; then
-  echo "未找到 .venv/bin/python，请先执行：uv sync --extra dev" >&2
+  echo "未找到 $SAU_PYTHON，请先执行：uv sync --extra dev --inexact" >&2
   exit 1
+fi
+if [[ "$SAU_PYTHON" == *.exe ]]; then
+  exec "$SAU_PYTHON" -u "$SAU_ROOT/tools/start_web_windows.py" "$SAU_ROOT"
 fi
 for command in npm lsof ps; do
   if ! command -v "$command" >/dev/null 2>&1; then

@@ -47,6 +47,9 @@ def test_tags_and_automatic_title_translation_can_be_managed_in_browser(client):
             page.reload()
             row = page.locator('.el-table__row').filter(has_text='一场精彩的游戏')
             expect(row.get_by_text('游戏', exact=True)).to_be_visible()
+            expect(page.get_by_text('收藏时间', exact=True)).to_be_visible()
+            expect(row.locator('time')).to_have_attribute('datetime', row_data['created_at'])
+            expect(row.locator('time')).not_to_be_empty()
             page.get_by_role('button', name='标签管理', exact=True).click()
             tag_row = manager.locator('.el-table__row').filter(has_text='游戏')
             tag_row.get_by_role('button', name='重命名', exact=True).click()
@@ -82,6 +85,7 @@ def test_tags_and_automatic_title_translation_can_be_managed_in_browser(client):
             with page.expect_response(lambda r: r.url.endswith(f"/api/v2/favorites/{row_data['id']}") and r.request.method == 'PUT') as updated:
                 editor.get_by_role('button', name='保存收藏', exact=True).click()
             assert updated.value.json()['original_title'] == 'A great game'
+            assert updated.value.json()['created_at'] == row_data['created_at']
             assert updated.value.json()['translated_title'] == '一场精彩的游戏'
             assert not client.app_store.list() and not errors
         finally:

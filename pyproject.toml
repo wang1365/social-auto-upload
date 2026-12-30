@@ -44,6 +44,7 @@ sau_core = ["assets/*.png"]
 sau_web = ["static/*", "static/assets/*", "browser_helper/*"]
 
 [project.optional-dependencies]
+agent = ["deepseek-harness-sdk==0.3.0rc2"]
 dev = ["pytest>=8,<10", "httpx>=0.28,<1", "build>=1,<2"]
 
 [tool.pytest.ini_options]
